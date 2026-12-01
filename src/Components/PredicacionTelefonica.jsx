@@ -7,7 +7,7 @@ import Loading from './Loading';
 
 const PredicacionTelefonica = ({ defaultTab = 'llamar' }) => {
     const location = useLocation();
-    const { numeros, loading, setNumero } = useContext(NumerosContext);
+    const { numerosCargados, numerosFiltrados, paginaNumeros, loading, error, setNumero, cargarProductos } = useContext(NumerosContext);
 
     const [tabActiva, setTabActiva] = useState(() => {
         return location.state?.tab || location.state?.activeTab || defaultTab;
@@ -30,6 +30,12 @@ const PredicacionTelefonica = ({ defaultTab = 'llamar' }) => {
         }
     }, [location.state]);
 
+    useEffect(() => {
+        if (tabActiva === 'llamar' && (!numerosCargados || numerosFiltrados || paginaNumeros !== 0)) {
+            cargarProductos(0, false);
+        }
+    }, [tabActiva, numerosCargados, numerosFiltrados, paginaNumeros, cargarProductos]);
+
     // Cargar únicamente el conteo de reservas personales del usuario actual
     useEffect(() => {
         if (!loggedInUsername) return;
@@ -51,7 +57,7 @@ const PredicacionTelefonica = ({ defaultTab = 'llamar' }) => {
         return () => {
             activo = false;
         };
-    }, [api, loggedInUsername, numeros]);
+    }, [api, loggedInUsername]);
 
     return (
         <div className="container py-4" style={{ maxWidth: '950px' }}>
@@ -115,8 +121,15 @@ const PredicacionTelefonica = ({ defaultTab = 'llamar' }) => {
                     <div className="text-center mb-4">
                         <h4 className="fw-semibold text-body-secondary">Número a llamar:</h4>
                     </div>
-                    {loading ? (
+                    {loading || (!numerosCargados && !error) ? (
                         <Loading />
+                    ) : error ? (
+                        <div className="alert alert-danger text-center" role="alert">
+                            <p>No se pudieron cargar los números telefónicos.</p>
+                            <button className="btn btn-outline-danger" onClick={() => cargarProductos(0)}>
+                                Reintentar
+                            </button>
+                        </div>
                     ) : (
                         <Numeros
                             setNumero={setNumero}

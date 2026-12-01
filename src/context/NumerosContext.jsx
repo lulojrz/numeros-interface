@@ -10,10 +10,12 @@ export const NumerosProvider = ({ children }) => {
 
     const [numero, setNumero] = useState()
     const [numeros, setNumeros] = useState([])
+    const [numerosCargados, setNumerosCargados] = useState(false)
+    const [numerosFiltrados, setNumerosFiltrados] = useState(false)
     const [paginaNumeros, setPaginaNumeros] = useState(0)
     const paginaNumerosRef = useRef(0)
     const [error, setError] = useState(false)
-    const [loading, setLoading] = useState(true)
+    const [loading, setLoading] = useState(false)
     const [isAuthenticated, setIsAuth] = useState(false)
     const [authReady, setAuthReady] = useState(false)
     const [authCheckError, setAuthCheckError] = useState(null)
@@ -205,36 +207,54 @@ export const NumerosProvider = ({ children }) => {
         }
     };
 
-    const cargarProductos = useCallback(async (page = 0) => {
+    const cargarProductos = useCallback(async (page = 0, usarFiltros = true) => {
         setLoading(true);
+        setError(false);
         try {
             const params = new URLSearchParams({
                 page: String(page),
                 size: '50'
             });
 
-            if (busqueda.trim()) params.append('direccion', busqueda.trim());
-            if (filtroTerritorio.trim()) params.append('territorio', filtroTerritorio.trim());
-            if (filtroEdificio.trim()) params.append('edificio', filtroEdificio.trim());
-            if (filtroReservado === 'si') params.append('reservado', 'true');
-            if (filtroReservado === 'no') params.append('reservado', 'false');
-            if (filtroFechaDesde) params.append('fechaDesde', filtroFechaDesde);
-            if (filtroFechaHasta) params.append('fechaHasta', filtroFechaHasta);
+            if (usarFiltros) {
+                if (busqueda.trim()) params.append('direccion', busqueda.trim());
+                if (filtroTerritorio.trim()) params.append('territorio', filtroTerritorio.trim());
+                if (filtroEdificio.trim()) params.append('edificio', filtroEdificio.trim());
+                if (filtroReservado === 'si') params.append('reservado', 'true');
+                if (filtroReservado === 'no') params.append('reservado', 'false');
+                if (filtroFechaDesde) params.append('fechaDesde', filtroFechaDesde);
+                if (filtroFechaHasta) params.append('fechaHasta', filtroFechaHasta);
+            }
+            const hayFiltros =
+                usarFiltros &&
+                (busqueda.trim() ||
+                    filtroTerritorio.trim() ||
+                    filtroEdificio.trim() ||
+                    filtroReservado ||
+                    filtroFechaDesde ||
+                    filtroFechaHasta);
 
             const response = await fetchConCsrf(`${api}/api/numeros?${params.toString()}`);
-
-            if (response.ok) {
-                const data = await response.json();
-                if (Array.isArray(data)) {
-                    setNumeros(data);
-                    setPaginaNumeros(page);
-                    paginaNumerosRef.current = page;
-                    return data;
-                }
+            if (!response.ok) {
+                throw new Error(`No se pudieron cargar los números (HTTP ${response.status}).`);
             }
-            setNumeros([]);
+
+            const data = await response.json();
+            if (!Array.isArray(data)) {
+                throw new Error('El backend no devolvió una lista de números válida.');
+            }
+            setNumeros(data);
+            setNumerosCargados(true);
+            setNumerosFiltrados(Boolean(hayFiltros));
+            setPaginaNumeros(page);
+            paginaNumerosRef.current = page;
+            return data;
         } catch (error) {
+            console.error('Error al cargar los números telefónicos:', error);
+            setError(true);
             setNumeros([]);
+            setNumerosCargados(false);
+            setNumerosFiltrados(false);
         } finally {
             setLoading(false);
         }
@@ -244,18 +264,15 @@ export const NumerosProvider = ({ children }) => {
     useEffect(() => {
         if (!isAuthenticated) {
             setNumeros([]);
+            setNumerosCargados(false);
+            setNumerosFiltrados(false);
+            setError(false);
             setPaginaNumeros(0);
             paginaNumerosRef.current = 0;
             setLoading(false);
             return;
         }
-
-        const timer = setTimeout(() => {
-            cargarProductos(0);
-        }, 350);
-
-        return () => clearTimeout(timer);
-    }, [isAuthenticated, cargarProductos]);
+    }, [isAuthenticated]);
 
     const productosFiltrados = [...numeros].sort((a, b) => {
         const terrA = String(a.territorio || '');
@@ -412,7 +429,7 @@ export const NumerosProvider = ({ children }) => {
 
     return (
         <NumerosContext.Provider value={{
-            numero, setNumero, actualizarNumero, numeros, setNumeros, error, loading,
+            numero, setNumero, actualizarNumero, numeros, setNumeros, numerosCargados, numerosFiltrados, error, loading,
             paginaNumeros,
             isAuthenticated, setIsAuth, authReady, authCheckError, reintentarVerificacionSesion,
             limpiarSesionLocal, eliminarNumero, seleccionado, setSeleccionado,

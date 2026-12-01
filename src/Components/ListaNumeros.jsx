@@ -1,4 +1,4 @@
-import React, { useState, useContext, useEffect } from 'react';
+import React, { useState, useContext, useEffect, useRef } from 'react';
 import { NumerosContext } from '../context/NumerosContext';
 import FormularioEditar from './FormularioEditar';
 import Swal from 'sweetalert2';
@@ -26,8 +26,8 @@ const ListaNumeros = () => {
         filtroFechaHasta,
         setFiltroFechaHasta,
         loading,
-        cargarProductos,
-        paginaNumeros
+        numerosCargados,
+        cargarProductos
     } = useContext(NumerosContext);
 
     const [mostrarModal, setMostrarModal] = useState(false);
@@ -42,10 +42,18 @@ const ListaNumeros = () => {
 
     // Paginación
     const [paginaActual, setPaginaActual] = useState(1);
+    const consultaInicialRef = useRef(cargarProductos);
 
     useEffect(() => {
         setPaginaActual(1);
     }, [busqueda, filtroTerritorio, filtroEdificio, filtroReservado, filtroFechaDesde, filtroFechaHasta]);
+
+    useEffect(() => {
+        if (!numerosCargados || consultaInicialRef.current !== cargarProductos) {
+            consultaInicialRef.current = cargarProductos;
+            cargarProductos(0);
+        }
+    }, [cargarProductos, numerosCargados]);
 
     const handleCambiarPagina = (nuevaPagina) => {
         if (nuevaPagina < 1) return;

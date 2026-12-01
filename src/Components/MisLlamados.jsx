@@ -1,9 +1,15 @@
-import React, { useContext } from 'react';
+import React, { useContext, useEffect } from 'react';
 import { NumerosContext } from '../context/NumerosContext';
 
 const MisLlamados = () => {
-    const { numeros } = useContext(NumerosContext);
+    const { numeros, numerosCargados, numerosFiltrados, paginaNumeros, cargarProductos } = useContext(NumerosContext);
     const loggedInUsername = localStorage.getItem('usuario');
+
+    useEffect(() => {
+        if (!numerosCargados || numerosFiltrados || paginaNumeros !== 0) {
+            cargarProductos(0, false);
+        }
+    }, [numerosCargados, numerosFiltrados, paginaNumeros, cargarProductos]);
 
     const misLlamados = numeros
         .filter(n => {

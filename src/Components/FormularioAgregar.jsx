@@ -1,8 +1,8 @@
-import React, { useState, useContext } from "react";
+import React, { useState, useContext, useEffect } from "react";
 import { NumerosContext } from "../context/NumerosContext";
 
 function FormularioAgregar() {
-  const { agregarNumero, numeros } = useContext(NumerosContext);
+  const { agregarNumero, numeros, numerosCargados, numerosFiltrados, paginaNumeros, cargarProductos } = useContext(NumerosContext);
   
   const [producto, setProducto] = useState({
     direccion: "",
@@ -13,6 +13,12 @@ function FormularioAgregar() {
     numero: "",
     reservado: false
   });
+
+  useEffect(() => {
+    if (!numerosCargados || numerosFiltrados || paginaNumeros !== 0) {
+      cargarProductos(0, false);
+    }
+  }, [numerosCargados, numerosFiltrados, paginaNumeros, cargarProductos]);
 
   const getNextEdificio = (terr) => {
     if (!terr || !numeros || numeros.length === 0) return "";

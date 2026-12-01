@@ -1,8 +1,14 @@
-import React, { useContext } from 'react';
+import React, { useContext, useEffect } from 'react';
 import { NumerosContext } from '../context/NumerosContext';
 
 const PorEliminar = () => {
-    const { numeros, eliminarNumero } = useContext(NumerosContext);
+    const { numeros, numerosCargados, numerosFiltrados, paginaNumeros, cargarProductos, eliminarNumero } = useContext(NumerosContext);
+
+    useEffect(() => {
+        if (!numerosCargados || numerosFiltrados || paginaNumeros !== 0) {
+            cargarProductos(0, false);
+        }
+    }, [numerosCargados, numerosFiltrados, paginaNumeros, cargarProductos]);
     
     const porEliminar = numeros.filter(n => n.tocar === false);
 
