@@ -51,7 +51,8 @@ const TerritoriosPersonales = () => {
                 const [resMisReservas, resUsuarios, resResumen] = await Promise.all(peticiones);
 
                 if (resMisReservas.ok) {
-                    setMisReservas(await resMisReservas.json());
+                    const reservas = await resMisReservas.json();
+                    setMisReservas(Array.isArray(reservas) ? reservas : []);
                 }
 
                 if (resUsuarios.ok) {
@@ -88,6 +89,8 @@ const TerritoriosPersonales = () => {
 
         if (loggedInUsername) {
             cargarDatos();
+        } else {
+            setLoadingReservas(false);
         }
     }, [loggedInUsername, isAdmin]);
 
@@ -154,6 +157,20 @@ const TerritoriosPersonales = () => {
         const url = `https://api.whatsapp.com/send?phone=${telefonoEncargadoWhatsApp}&text=${mensaje}`;
         window.open(url, '_blank');
     };
+
+    if (loadingReservas) {
+        return (
+            <div
+                className="d-flex flex-column align-items-center justify-content-center py-5 text-body-secondary"
+                style={{ minHeight: '40vh' }}
+                role="status"
+                aria-live="polite"
+            >
+                <div className="spinner-border text-primary mb-3" aria-hidden="true"></div>
+                <span>Cargando tus territorios personales...</span>
+            </div>
+        );
+    }
 
     return (
         <div className="card shadow-sm p-4 border-0" style={{ borderRadius: '1rem' }}>

@@ -340,7 +340,7 @@ const EstadisticasDashboard = () => {
     const syNum = parseInt(yearSelected, 10);
 
     return (
-        <div className="container-fluid p-0 mt-3 pb-5">
+        <div className="container-fluid p-0 mt-3 pb-5" style={{ minWidth: 0, overflowX: 'hidden' }}>
 
             {/* Header y Selector de Año de Servicio */}
             <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4 bg-body p-3 rounded-4 shadow-sm border">
@@ -510,11 +510,11 @@ const EstadisticasDashboard = () => {
             </div>
 
             {/* SECCIÓN 3: GRÁFICOS Y DETALLES */}
-            <div className="row g-4">
+            <div className="row g-3 g-lg-4">
 
                 {/* 1. Edificios: Estados de Timbres */}
                 <div className="col-12 col-xl-6">
-                    <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-4">
+                    <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3 p-md-4" style={{ minWidth: 0 }}>
                         <h5 className="fw-bold text-primary mb-1">
                             <i className="bi bi-buildings me-2"></i>
                             Porteros y Timbres de Edificios
@@ -523,8 +523,8 @@ const EstadisticasDashboard = () => {
                             Distribución de estados en los {edificiosStats.totalEdificios} edificios ({edificiosStats.totalDeptos} departamentos).
                         </p>
 
-                        <div style={{ height: '260px', width: '100%', minWidth: 0 }}>
-                            <ResponsiveContainer width="99%" height="100%">
+                        <div style={{ height: '260px', width: '100%', minWidth: 0, overflow: 'hidden' }}>
+                            <ResponsiveContainer width="100%" height="100%">
                                 <PieChart>
                                     <Pie
                                         data={edificiosStats.dataTimbresPie}
@@ -540,7 +540,7 @@ const EstadisticasDashboard = () => {
                                         ))}
                                     </Pie>
                                     <RechartsTooltip />
-                                    <Legend verticalAlign="bottom" height={36} />
+                                    <Legend verticalAlign="bottom" height={36} wrapperStyle={{ maxWidth: '100%', fontSize: '0.75rem' }} />
                                 </PieChart>
                             </ResponsiveContainer>
                         </div>
@@ -555,11 +555,11 @@ const EstadisticasDashboard = () => {
                                     {edificiosStats.topEdificios.slice(0, 3).map(ed => (
                                         <div
                                             key={ed.id}
-                                            className="d-flex justify-content-between align-items-center p-2 rounded bg-body-tertiary small"
+                                            className="d-flex flex-column flex-sm-row justify-content-sm-between align-items-start gap-2 p-2 rounded bg-body-tertiary small"
                                             style={{ cursor: 'pointer' }}
                                             onClick={() => navigate('/edificios', { state: { territorioId: ed.territorioId, manzanaId: ed.manzanaId, edificioId: ed.id, t: Date.now() } })}
                                         >
-                                            <span className="fw-semibold text-body text-truncate me-2">
+                                            <span className="fw-semibold text-body text-break me-sm-2" style={{ minWidth: 0 }}>
                                                 {ed.direccion} <span className="text-body-secondary fw-normal">(T#{ed.territorioNumero})</span>
                                             </span>
                                             <span className="badge bg-success bg-opacity-10 text-success border border-success rounded-pill px-2">
@@ -575,7 +575,7 @@ const EstadisticasDashboard = () => {
 
                 {/* 2. Territorios: Antigüedad de Trabajo */}
                 <div className="col-12 col-xl-6">
-                    <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-4">
+                    <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3 p-md-4" style={{ minWidth: 0 }}>
                         <h5 className="fw-bold text-warning mb-1">
                             <i className="bi bi-clock-history me-2"></i>
                             Antigüedad de Territorios
@@ -584,12 +584,12 @@ const EstadisticasDashboard = () => {
                             Tiempo transcurrido desde la última vez que fueron trabajados.
                         </p>
 
-                        <div style={{ height: '320px', width: '100%', minWidth: 0 }}>
-                            <ResponsiveContainer width="99%" height="100%">
-                                <BarChart data={terrStats.dataAntiguedad} layout="vertical" margin={{ top: 10, right: 30, left: 30, bottom: 0 }}>
+                        <div style={{ height: '320px', width: '100%', minWidth: 0, overflow: 'hidden' }}>
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={terrStats.dataAntiguedad} layout="vertical" margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
                                     <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} />
                                     <XAxis type="number" axisLine={false} tickLine={false} />
-                                    <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} width={115} />
+                                    <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} width={95} />
                                     <RechartsTooltip cursor={{ fill: 'rgba(0,0,0,0.05)' }} />
                                     <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={28}>
                                         {terrStats.dataAntiguedad.map((entry, index) => (
@@ -604,7 +604,7 @@ const EstadisticasDashboard = () => {
 
                 {/* 3. Telefónica: Progreso */}
                 <div className="col-12 col-md-6">
-                    <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-4">
+                    <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3 p-md-4" style={{ minWidth: 0 }}>
                         <h5 className="fw-bold text-success mb-1">
                             <i className="bi bi-telephone-fill me-2"></i>
                             Progreso Telefónico
@@ -613,8 +613,8 @@ const EstadisticasDashboard = () => {
                             Porcentaje de números con respuesta en la base telefónica.
                         </p>
 
-                        <div style={{ height: '240px', width: '100%', minWidth: 0 }}>
-                            <ResponsiveContainer width="99%" height="100%">
+                        <div style={{ height: '240px', width: '100%', minWidth: 0, overflow: 'hidden' }}>
+                            <ResponsiveContainer width="100%" height="100%">
                                 <PieChart>
                                     <Pie
                                         data={dataPieTelefonica}
@@ -630,7 +630,7 @@ const EstadisticasDashboard = () => {
                                         ))}
                                     </Pie>
                                     <RechartsTooltip />
-                                    <Legend verticalAlign="bottom" height={36} />
+                                    <Legend verticalAlign="bottom" height={36} wrapperStyle={{ maxWidth: '100%', fontSize: '0.75rem' }} />
                                 </PieChart>
                             </ResponsiveContainer>
                         </div>
@@ -648,7 +648,7 @@ const EstadisticasDashboard = () => {
 
                 {/* 4. Pública: Comparativa Mensual de Turnos */}
                 <div className="col-12 col-md-6">
-                    <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-4">
+                    <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3 p-md-4" style={{ minWidth: 0 }}>
                         <h5 className="fw-bold text-info mb-1">
                             <i className="bi bi-calendar3 me-2"></i>
                             Turnos de Predicación Pública (Año {syNum})
@@ -657,9 +657,9 @@ const EstadisticasDashboard = () => {
                             Cupos de turnos cubiertos en el período de servicio.
                         </p>
 
-                        <div style={{ height: '240px', width: '100%', minWidth: 0 }}>
-                            <ResponsiveContainer width="99%" height="100%">
-                                <BarChart data={dataMensual} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+                        <div style={{ height: '240px', width: '100%', minWidth: 0, overflow: 'hidden' }}>
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={dataMensual} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
                                     <CartesianGrid strokeDasharray="3 3" vertical={false} />
                                     <XAxis dataKey="name" axisLine={false} tickLine={false} />
                                     <YAxis axisLine={false} tickLine={false} width={30} />
