@@ -1,11 +1,36 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useContext } from 'react';
 import Swal from 'sweetalert2';
 import { obtenerConflictoAsignacion } from '../utils/territorioAsignaciones';
 import { fetchConCsrf } from '../utils/csrf';
-import { traerTodosLosUsuarios } from '../utils/usuarios';
+import { NumerosContext } from '../context/NumerosContext';
+
+// Utilidades de fecha y agrupación semanal (Lunes a Domingo)
+const obtenerLunesDeSemana = (fechaStr) => {
+    const fechaObj = new Date(`${fechaStr}T12:00:00`);
+    const dia = fechaObj.getDay(); // 0 = Domingo, 1 = Lunes ... 6 = Sábado
+    const diffALunes = dia === 0 ? -6 : 1 - dia;
+    const lunes = new Date(fechaObj);
+    lunes.setDate(fechaObj.getDate() + diffALunes);
+    return lunes;
+};
+
+const formatearClaveSemana = (fechaObj) => {
+    const y = fechaObj.getFullYear();
+    const m = String(fechaObj.getMonth() + 1).padStart(2, '0');
+    const d = String(fechaObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+};
+
+const sumarDiasAFecha = (fechaStr, dias) => {
+    const fechaObj = new Date(`${fechaStr}T12:00:00`);
+    fechaObj.setDate(fechaObj.getDate() + dias);
+    return formatearClaveSemana(fechaObj);
+};
 
 const AdminSalidas = () => {
-    const api = import.meta.env.VITE_API_URL;
+    const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+    const { territorios: territoriosCache, cargarTerritorios } = useContext(NumerosContext);
+
     const [disponibilidades, setDisponibilidades] = useState([]);
     const [conductores, setConductores] = useState([]);
     const [salidas, setSalidas] = useState([]);
@@ -29,27 +54,50 @@ const AdminSalidas = () => {
         toast: true, position: 'top-end', showConfirmButton: false, timer: 2000, timerProgressBar: true
     });
 
+    // Rango de 5 semanas (desde lunes hace 2 semanas hasta domingo dentro de 2 semanas)
+    const obtenerRangoSalidas = useCallback(() => {
+        const lunesActual = obtenerLunesDeSemana(formatearClaveSemana(new Date()));
+        const desde = sumarDiasAFecha(formatearClaveSemana(lunesActual), -14);
+        const hasta = sumarDiasAFecha(formatearClaveSemana(lunesActual), 20);
+        return { desde, hasta };
+    }, []);
+
+    const recargarSalidas = useCallback(async () => {
+        const { desde, hasta } = obtenerRangoSalidas();
+        const resSalidas = await fetch(`${api}/salidas/rango?desde=${desde}&hasta=${hasta}`);
+        if (resSalidas.ok) {
+            setSalidas(await resSalidas.json());
+        }
+    }, [api, obtenerRangoSalidas]);
+
     const fetchData = useCallback(async () => {
         setLoading(true);
         try {
-            const [resDisp, usuarios, resSalidas, resTerr] = await Promise.all([
-                fetch(`${api}/disponibilidades/traer`, { credentials: 'include' }),
-                traerTodosLosUsuarios(api),
-                fetch(`${api}/salidas/traer`, { credentials: 'include' }),
-                fetch(`${api}/territorios/traer`, { credentials: 'include' })
+            const { desde, hasta } = obtenerRangoSalidas();
+            const promesaTerritorios = (territoriosCache && territoriosCache.length > 0)
+                ? Promise.resolve(territoriosCache)
+                : cargarTerritorios();
+
+            const [resDisp, resCond, resSalidas, dataTerr] = await Promise.all([
+                fetch(`${api}/disponibilidades/traer`),
+                fetch(`${api}/usuarios/conductores`),
+                fetch(`${api}/salidas/rango?desde=${desde}&hasta=${hasta}`),
+                promesaTerritorios
             ]);
+
             if (resDisp.ok) setDisponibilidades(await resDisp.json());
-            setConductores(usuarios
-                .filter(usuario => usuario.conductor === true || usuario.conductor === 'true' || usuario.conductor === 1 || usuario.conductor === '1')
-                .sort((a, b) => `${a.apellido || ''} ${a.nombre || ''}`.localeCompare(`${b.apellido || ''} ${b.nombre || ''}`, 'es')));
+            if (resCond.ok) {
+                const listaCond = await resCond.json();
+                setConductores(Array.isArray(listaCond) ? listaCond : []);
+            }
             if (resSalidas.ok) setSalidas(await resSalidas.json());
-            if (resTerr.ok) setTerritorios(await resTerr.json());
+            if (Array.isArray(dataTerr)) setTerritorios(dataTerr);
         } catch (e) {
             console.error(e);
         } finally {
             setLoading(false);
         }
-    }, [api]);
+    }, [api, obtenerRangoSalidas, territoriosCache, cargarTerritorios]);
 
     useEffect(() => {
         fetchData();
@@ -67,15 +115,6 @@ const AdminSalidas = () => {
             setPaginaConductores(totalPaginasConductores);
         }
     }, [paginaConductores, totalPaginasConductores]);
-
-    const sumarDiasAFecha = (fechaStr, dias) => {
-        const fechaObj = new Date(`${fechaStr}T12:00:00`);
-        fechaObj.setDate(fechaObj.getDate() + dias);
-        const y = fechaObj.getFullYear();
-        const m = String(fechaObj.getMonth() + 1).padStart(2, '0');
-        const d = String(fechaObj.getDate()).padStart(2, '0');
-        return `${y}-${m}-${d}`;
-    };
 
     const crearSalida = async (e) => {
         e.preventDefault();
@@ -112,7 +151,7 @@ const AdminSalidas = () => {
                             : `Se guardó el ${fecha}, pero falló la repetición del ${fechaActual}`,
                         text: error || `Error del servidor (${res.status})`
                     });
-                    await fetchData();
+                    await recargarSalidas();
                     return;
                 }
             }
@@ -131,7 +170,7 @@ const AdminSalidas = () => {
             setTerritorio3Id('');
             setGrupos('Toda la congregación');
             setRepetirProximaSemana(false);
-            await fetchData();
+            await recargarSalidas();
         } catch (e) {
             console.error(e);
             Toast.fire({ icon: 'error', title: 'Error de conexión al programar la salida' });
@@ -140,31 +179,14 @@ const AdminSalidas = () => {
 
     const borrarSalida = async (id) => {
         try {
-            const res = await fetchConCsrf(`${api}/salidas/borrar/${id}`, { method: 'DELETE', credentials: 'include' });
+            const res = await fetchConCsrf(`${api}/salidas/borrar/${id}`, { method: 'DELETE' });
             if (res.ok) {
                 Toast.fire({ icon: 'success', title: 'Borrada' });
-                fetchData();
+                await recargarSalidas();
             }
         } catch (e) {
             console.error(e);
         }
-    };
-
-    // Utilidades de fecha y agrupación semanal (Lunes a Domingo)
-    const obtenerLunesDeSemana = (fechaStr) => {
-        const fechaObj = new Date(`${fechaStr}T12:00:00`);
-        const dia = fechaObj.getDay(); // 0 = Domingo, 1 = Lunes ... 6 = Sábado
-        const diffALunes = dia === 0 ? -6 : 1 - dia;
-        const lunes = new Date(fechaObj);
-        lunes.setDate(fechaObj.getDate() + diffALunes);
-        return lunes;
-    };
-
-    const formatearClaveSemana = (fechaObj) => {
-        const y = fechaObj.getFullYear();
-        const m = String(fechaObj.getMonth() + 1).padStart(2, '0');
-        const d = String(fechaObj.getDate()).padStart(2, '0');
-        return `${y}-${m}-${d}`;
     };
 
     const obtenerNombreDia = (fechaStr) => {
@@ -203,7 +225,6 @@ const AdminSalidas = () => {
         const lunes = obtenerLunesDeSemana(s.fecha);
         const clave = formatearClaveSemana(lunes);
 
-        // Filtrado según el botón activo
         if (vistaSemana === 'pasadas' && !(clave >= lunesHaceDosSemanasClave && clave < lunesActualClave)) {
             return acc;
         }
@@ -231,7 +252,7 @@ const AdminSalidas = () => {
 
     const semanasAgrupadas = Object.values(semanasMap);
 
-    // Validación de conflictos para los 3 territorios (contemplando la 2da semana si está tildada)
+    // Validación de conflictos para los 3 territorios
     const fechasAValidar = fecha && hora
         ? (repetirProximaSemana ? [fecha, sumarDiasAFecha(fecha, 7)] : [fecha])
         : [];
@@ -260,7 +281,7 @@ const AdminSalidas = () => {
         }
     });
 
-    // Precalcular sugeridos y otros territorios una sola vez para los 3 selectores
+    // Precalcular sugeridos y otros territorios
     const territoriosOrdenados = [...territorios].sort((a, b) => {
         if (!a.ultimaFechaTrabajada) return -1;
         if (!b.ultimaFechaTrabajada) return 1;
