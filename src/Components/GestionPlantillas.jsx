@@ -1,6 +1,22 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Swal from 'sweetalert2';
 import { fetchConCsrf } from '../utils/csrf';
+import { traerTodosLosUsuarios } from '../utils/usuarios';
+
+const DIAS_SEMANA = [
+    { value: 'MONDAY', label: 'Lunes' },
+    { value: 'TUESDAY', label: 'Martes' },
+    { value: 'WEDNESDAY', label: 'Miércoles' },
+    { value: 'THURSDAY', label: 'Jueves' },
+    { value: 'FRIDAY', label: 'Viernes' },
+    { value: 'SATURDAY', label: 'Sábado' },
+    { value: 'SUNDAY', label: 'Domingo' }
+];
+
+const DAY_ORDER = {
+    MONDAY: 1, TUESDAY: 2, WEDNESDAY: 3, THURSDAY: 4,
+    FRIDAY: 5, SATURDAY: 6, SUNDAY: 7
+};
 
 const GestionPlantillas = () => {
     const [plantillas, setPlantillas] = useState([]);
@@ -17,71 +33,60 @@ const GestionPlantillas = () => {
         publicador1: { id: '' },
         publicador2: { id: '' }
     });
-    
-    const api = import.meta.env.VITE_API_URL;
 
-    const diasSemana = [
-        { value: 'MONDAY', label: 'Lunes' },
-        { value: 'TUESDAY', label: 'Martes' },
-        { value: 'WEDNESDAY', label: 'Miércoles' },
-        { value: 'THURSDAY', label: 'Jueves' },
-        { value: 'FRIDAY', label: 'Viernes' },
-        { value: 'SATURDAY', label: 'Sábado' },
-        { value: 'SUNDAY', label: 'Domingo' }
-    ];
+    const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
-    const fetchPuntos = async () => {
-        try {
-            const response = await fetch(`${api}/api/turnos/puntos`, {
-                credentials: 'include'
-            });
-            if (response.ok) {
-                const data = await response.json();
-                // Solo cargar puntos activos si es posible, o todos
-                setPuntos(data.filter(p => p.activo !== false)); // if activo doesn't exist, show it.
-            }
-        } catch (error) {
-            console.error("Error al cargar puntos", error);
+    const fetchPlantillas = useCallback(async () => {
+        const response = await fetch(`${api}/api/turnos/obtener`);
+        if (response.ok) {
+            const data = await response.json();
+            setPlantillas(Array.isArray(data) ? data : []);
         }
-    };
-
-    const fetchUsuarios = async () => {
-        try {
-            const response = await fetch(`${api}/usuarios`, {
-                credentials: 'include'
-            });
-            if (response.ok) {
-                const data = await response.json();
-                setUsuarios(data);
-            }
-        } catch (error) {
-            console.error("Error al cargar usuarios", error);
-        }
-    };
-
-    const fetchPlantillas = async () => {
-        setLoading(true);
-        try {
-            const response = await fetch(`${api}/api/turnos/obtener`, {
-                credentials: 'include'
-            });
-            if (response.ok) {
-                const data = await response.json();
-                setPlantillas(data);
-            }
-        } catch (error) {
-            console.error("Error al cargar plantillas", error);
-            Swal.fire('Error', 'No se pudieron cargar las plantillas de turnos.', 'error');
-        } finally {
-            setLoading(false);
-        }
-    };
+    }, [api]);
 
     useEffect(() => {
-        fetchPuntos();
-        fetchUsuarios();
-        fetchPlantillas();
-    }, []);
+        let activo = true;
+
+        const cargarTodo = async () => {
+            setLoading(true);
+            try {
+                const [resPuntos, listaUsuarios, resPlantillas] = await Promise.all([
+                    fetch(`${api}/api/turnos/puntos`),
+                    traerTodosLosUsuarios(api),
+                    fetch(`${api}/api/turnos/obtener`)
+                ]);
+
+                if (!activo) return;
+
+                if (resPuntos.ok) {
+                    const dataPuntos = await resPuntos.json();
+                    setPuntos((Array.isArray(dataPuntos) ? dataPuntos : []).filter(p => p.activo !== false));
+                }
+
+                const usuariosOrdenados = (Array.isArray(listaUsuarios) ? listaUsuarios : []).sort((a, b) =>
+                    `${a.apellido || ''} ${a.nombre || ''}`.localeCompare(`${b.apellido || ''} ${b.nombre || ''}`, 'es')
+                );
+                setUsuarios(usuariosOrdenados);
+
+                if (resPlantillas.ok) {
+                    const dataPlantillas = await resPlantillas.json();
+                    setPlantillas(Array.isArray(dataPlantillas) ? dataPlantillas : []);
+                }
+            } catch (error) {
+                console.error("Error al cargar datos de plantillas", error);
+                if (activo) {
+                    Swal.fire('Error', 'No se pudieron cargar las plantillas de turnos.', 'error');
+                }
+            } finally {
+                if (activo) setLoading(false);
+            }
+        };
+
+        cargarTodo();
+        return () => {
+            activo = false;
+        };
+    }, [api]);
 
     const handleChange = (e) => {
         const { name, value } = e.target;
@@ -98,16 +103,14 @@ const GestionPlantillas = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        
+
         if (!nuevaPlantilla.diaSemana || !nuevaPlantilla.horaInicio || !nuevaPlantilla.horaFin || !nuevaPlantilla.punto.id) {
             Swal.fire('Atención', 'Todos los campos son obligatorios.', 'warning');
             return;
         }
-        console.log("Submitting new plantilla:", nuevaPlantilla);
 
-        const formatTime = (timeStr) => {
-            return timeStr && timeStr.split(':').length === 2 ? `${timeStr}:00` : timeStr;
-        };
+        const formatTime = (timeStr) =>
+            timeStr && timeStr.split(':').length === 2 ? `${timeStr}:00` : timeStr;
 
         const payload = {
             diaSemana: nuevaPlantilla.diaSemana,
@@ -131,21 +134,26 @@ const GestionPlantillas = () => {
                 headers: {
                     'Content-Type': 'application/json'
                 },
-                credentials: 'include',
                 body: JSON.stringify(payload)
             });
 
             if (response.ok) {
+                const creada = await response.json().catch(() => null);
                 Swal.fire('¡Éxito!', 'La plantilla se ha agregado correctamente.', 'success');
-                setNuevaPlantilla({ 
-                    diaSemana: 'MONDAY', 
-                    horaInicio: '', 
-                    horaFin: '', 
+                setNuevaPlantilla(prev => ({
+                    diaSemana: prev.diaSemana,
+                    horaInicio: '',
+                    horaFin: '',
                     punto: { id: '' },
                     publicador1: { id: '' },
                     publicador2: { id: '' }
-                });
-                fetchPlantillas();
+                }));
+
+                if (creada && creada.id && creada.punto?.nombre) {
+                    setPlantillas(prev => [...prev, creada]);
+                } else {
+                    await fetchPlantillas();
+                }
             } else {
                 Swal.fire('Error', 'No se pudo crear la plantilla.', 'error');
             }
@@ -170,13 +178,12 @@ const GestionPlantillas = () => {
         if (result.isConfirmed) {
             try {
                 const response = await fetchConCsrf(`${api}/api/turnos/eliminar/${id}`, {
-                    method: 'DELETE',
-                    credentials: 'include'
+                    method: 'DELETE'
                 });
 
                 if (response.ok) {
                     Swal.fire('¡Eliminado!', 'La plantilla ha sido eliminada.', 'success');
-                    fetchPlantillas();
+                    setPlantillas(prev => prev.filter(p => p.id !== id));
                 } else {
                     Swal.fire('Error', 'No se pudo eliminar la plantilla.', 'error');
                 }
@@ -188,28 +195,23 @@ const GestionPlantillas = () => {
     };
 
     const getDiaLabel = (diaValue) => {
-        const dia = diasSemana.find(d => d.value === diaValue);
+        const dia = DIAS_SEMANA.find(d => d.value === diaValue);
         return dia ? dia.label : diaValue;
     };
 
-    const plantillasOrdenadas = [...plantillas].sort((a, b) => {
-        const dayOrder = {
-            'MONDAY': 1, 'TUESDAY': 2, 'WEDNESDAY': 3, 'THURSDAY': 4,
-            'FRIDAY': 5, 'SATURDAY': 6, 'SUNDAY': 7
-        };
-        const dayDiff = (dayOrder[a.diaSemana] || 0) - (dayOrder[b.diaSemana] || 0);
-        if (dayDiff !== 0) return dayDiff;
-        
-        const timeA = a.horaInicio || '00:00';
-        const timeB = b.horaInicio || '00:00';
-        return timeA.localeCompare(timeB);
-    });
-
-    const plantillasFiltradas = plantillasOrdenadas.filter(p => {
-        if (p.diaSemana !== diaActivo) return false;
-        if (filtroPunto !== 'todos' && p.punto?.id.toString() !== filtroPunto) return false;
-        return true;
-    });
+    const plantillasFiltradas = useMemo(() => {
+        return [...plantillas]
+            .filter(p => {
+                if (p.diaSemana !== diaActivo) return false;
+                if (filtroPunto !== 'todos' && String(p.punto?.id) !== filtroPunto) return false;
+                return true;
+            })
+            .sort((a, b) => {
+                const dayDiff = (DAY_ORDER[a.diaSemana] || 0) - (DAY_ORDER[b.diaSemana] || 0);
+                if (dayDiff !== 0) return dayDiff;
+                return (a.horaInicio || '00:00').localeCompare(b.horaInicio || '00:00');
+            });
+    }, [plantillas, diaActivo, filtroPunto]);
 
     return (
         <div className="container-fluid p-0 mt-4">
@@ -222,8 +224,8 @@ const GestionPlantillas = () => {
                             <form onSubmit={handleSubmit}>
                                 <div className="mb-3">
                                     <label className="form-label fw-semibold">Punto de Predicación *</label>
-                                    <select 
-                                        className="form-select" 
+                                    <select
+                                        className="form-select"
                                         name="puntoId"
                                         value={nuevaPlantilla.punto.id || ''}
                                         onChange={handleChange}
@@ -237,23 +239,23 @@ const GestionPlantillas = () => {
                                 </div>
                                 <div className="mb-3">
                                     <label className="form-label fw-semibold">Día de la Semana *</label>
-                                    <select 
-                                        className="form-select" 
+                                    <select
+                                        className="form-select"
                                         name="diaSemana"
                                         value={nuevaPlantilla.diaSemana}
                                         onChange={handleChange}
                                         required
                                     >
-                                        {diasSemana.map(dia => (
+                                        {DIAS_SEMANA.map(dia => (
                                             <option key={dia.value} value={dia.value}>{dia.label}</option>
                                         ))}
                                     </select>
                                 </div>
                                 <div className="mb-3">
                                     <label className="form-label fw-semibold">Hora de Inicio *</label>
-                                    <input 
-                                        type="time" 
-                                        className="form-control" 
+                                    <input
+                                        type="time"
+                                        className="form-control"
                                         name="horaInicio"
                                         value={nuevaPlantilla.horaInicio}
                                         onChange={handleChange}
@@ -262,9 +264,9 @@ const GestionPlantillas = () => {
                                 </div>
                                 <div className="mb-3">
                                     <label className="form-label fw-semibold">Hora de Fin *</label>
-                                    <input 
-                                        type="time" 
-                                        className="form-control" 
+                                    <input
+                                        type="time"
+                                        className="form-control"
                                         name="horaFin"
                                         value={nuevaPlantilla.horaFin}
                                         onChange={handleChange}
@@ -273,29 +275,33 @@ const GestionPlantillas = () => {
                                 </div>
                                 <div className="mb-3">
                                     <label className="form-label fw-semibold">Publicador 1 (Opcional)</label>
-                                    <select 
-                                        className="form-select" 
+                                    <select
+                                        className="form-select"
                                         name="publicador1Id"
                                         value={nuevaPlantilla.publicador1.id || ''}
                                         onChange={handleChange}
                                     >
                                         <option value="">Sin asignar</option>
                                         {usuarios.map(u => (
-                                            <option key={u.id} value={u.id}>{u.nombre} {u.apellido || ''}</option>
+                                            <option key={u.id} value={u.id}>
+                                                {[u.apellido, u.nombre].filter(Boolean).join(', ') || u.usuario}
+                                            </option>
                                         ))}
                                     </select>
                                 </div>
                                 <div className="mb-4">
                                     <label className="form-label fw-semibold">Publicador 2 (Opcional)</label>
-                                    <select 
-                                        className="form-select" 
+                                    <select
+                                        className="form-select"
                                         name="publicador2Id"
                                         value={nuevaPlantilla.publicador2.id || ''}
                                         onChange={handleChange}
                                     >
                                         <option value="">Sin asignar</option>
                                         {usuarios.map(u => (
-                                            <option key={u.id} value={u.id}>{u.nombre} {u.apellido || ''}</option>
+                                            <option key={u.id} value={u.id}>
+                                                {[u.apellido, u.nombre].filter(Boolean).join(', ') || u.usuario}
+                                            </option>
                                         ))}
                                     </select>
                                 </div>
@@ -314,7 +320,7 @@ const GestionPlantillas = () => {
                             <div className="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-4 gap-3">
                                 <h4 className="card-title fw-bold text-body-secondary mb-0">Plantillas de Turnos</h4>
                                 <div className="w-100" style={{ maxWidth: '300px' }}>
-                                    <select 
+                                    <select
                                         className="form-select w-100"
                                         value={filtroPunto}
                                         onChange={(e) => setFiltroPunto(e.target.value)}
@@ -326,10 +332,10 @@ const GestionPlantillas = () => {
                                     </select>
                                 </div>
                             </div>
-                            
+
                             {/* Tabs por Día */}
                             <ul className="nav nav-pills mb-4 flex-nowrap overflow-x-auto pb-2" style={{ whiteSpace: 'nowrap', WebkitOverflowScrolling: 'touch' }}>
-                                {diasSemana.map(dia => (
+                                {DIAS_SEMANA.map(dia => (
                                     <li className="nav-item" key={dia.value}>
                                         <button
                                             className={`nav-link fw-semibold ${diaActivo === dia.value ? 'active' : ''}`}
@@ -383,7 +389,7 @@ const GestionPlantillas = () => {
                                                             </div>
                                                         </td>
                                                         <td>
-                                                            <button 
+                                                            <button
                                                                 className="btn btn-sm btn-outline-danger fw-semibold"
                                                                 onClick={() => eliminarPlantilla(plantilla.id)}
                                                             >
@@ -406,7 +412,7 @@ const GestionPlantillas = () => {
                                                             <i className="bi bi-clock me-2"></i>
                                                             {plantilla.horaInicio?.slice(0, 5)} - {plantilla.horaFin?.slice(0, 5)}
                                                         </span>
-                                                        <button 
+                                                        <button
                                                             className="btn btn-sm btn-outline-danger"
                                                             onClick={() => eliminarPlantilla(plantilla.id)}
                                                         >

@@ -1,38 +1,46 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Swal from 'sweetalert2';
 import { fetchConCsrf } from '../utils/csrf';
+
+const formatearFechaReporte = (fecha) => {
+    if (!fecha) return 'Sin fecha';
+    const str = String(fecha);
+    const d = str.includes('T') ? new Date(str) : new Date(`${str}T12:00:00`);
+    return Number.isNaN(d.getTime()) ? str : d.toLocaleDateString('es-AR');
+};
 
 const GestionReportes = () => {
     const [reportes, setReportes] = useState([]);
     const [loading, setLoading] = useState(true);
-    const api = import.meta.env.VITE_API_URL;
+    const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
-    const cargarReportes = async () => {
+    const cargarReportes = useCallback(async () => {
         setLoading(true);
         try {
-            const res = await fetch(`${api}/reporte/traer`, { credentials: 'include' });
+            const res = await fetch(`${api}/reporte/traer`);
             if (res.ok) {
                 const data = await res.json();
-                setReportes(data);
+                const lista = Array.isArray(data) ? data : [];
+                lista.sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
+                setReportes(lista);
             }
         } catch (e) {
             console.error(e);
         } finally {
             setLoading(false);
         }
-    };
+    }, [api]);
 
     useEffect(() => {
         cargarReportes();
-    }, []);
+    }, [cargarReportes]);
 
     const handleRealizado = async (id) => {
         try {
             const res = await fetchConCsrf(`${api}/reporte/eliminar/${id}`, {
-                method: 'DELETE',
-                credentials: 'include'
+                method: 'DELETE'
             });
-            
+
             if (res.ok) {
                 Swal.fire({
                     toast: true,
@@ -42,7 +50,7 @@ const GestionReportes = () => {
                     showConfirmButton: false,
                     timer: 2000
                 });
-                setReportes(reportes.filter(r => r.id !== id));
+                setReportes(prev => prev.filter(r => r.id !== id));
             } else {
                 Swal.fire('Error', 'No se pudo eliminar el reporte', 'error');
             }
@@ -81,14 +89,14 @@ const GestionReportes = () => {
                             <div className="card-body d-flex flex-column">
                                 <div className="d-flex justify-content-between align-items-center mb-3">
                                     <span className="badge bg-secondary">
-                                        {new Date(r.fecha).toLocaleDateString()}
+                                        {formatearFechaReporte(r.fecha)}
                                     </span>
                                     <span className="fw-bold text-body small">
-                                        <i className="bi bi-person-fill me-1 text-primary"></i> 
+                                        <i className="bi bi-person-fill me-1 text-primary"></i>
                                         {r.usuario?.usuario || 'Desconocido'}
                                     </span>
                                 </div>
-                                
+
                                 <ul className="list-group list-group-flush mb-3 flex-grow-1">
                                     <li className="list-group-item px-0 py-2 bg-transparent">
                                         <strong>Falta Literatura:</strong> {r.faltaLiteratura ? <span className="text-danger fw-bold">Sí</span> : 'No'}
@@ -103,8 +111,8 @@ const GestionReportes = () => {
                                         </li>
                                     )}
                                 </ul>
-                                
-                                <button 
+
+                                <button
                                     className="btn btn-outline-success w-100 fw-bold rounded-pill mt-auto"
                                     onClick={() => handleRealizado(r.id)}
                                 >

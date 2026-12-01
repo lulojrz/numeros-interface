@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Swal from 'sweetalert2';
 import { fetchConCsrf } from '../utils/csrf';
 
@@ -8,17 +8,15 @@ const GestionPuntos = () => {
     const [nuevoPunto, setNuevoPunto] = useState({ nombre: '', direccion: '' });
     const [filtroTexto, setFiltroTexto] = useState('');
     const [filtroEstado, setFiltroEstado] = useState('todos');
-    const api = import.meta.env.VITE_API_URL;
+    const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
-    const fetchPuntos = async () => {
+    const fetchPuntos = useCallback(async () => {
         setLoading(true);
         try {
-            const response = await fetch(`${api}/api/turnos/puntos`, {
-                credentials: 'include'
-            });
+            const response = await fetch(`${api}/api/turnos/puntos`);
             if (response.ok) {
                 const data = await response.json();
-                setPuntos(data);
+                setPuntos(Array.isArray(data) ? data : []);
             }
         } catch (error) {
             console.error("Error al cargar puntos", error);
@@ -26,11 +24,11 @@ const GestionPuntos = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [api]);
 
     useEffect(() => {
         fetchPuntos();
-    }, []);
+    }, [fetchPuntos]);
 
     const handleChange = (e) => {
         const { name, value } = e.target;
@@ -39,7 +37,7 @@ const GestionPuntos = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        
+
         if (!nuevoPunto.nombre.trim()) {
             Swal.fire('Atención', 'El nombre del punto es obligatorio.', 'warning');
             return;
@@ -51,18 +49,22 @@ const GestionPuntos = () => {
                 headers: {
                     'Content-Type': 'application/json'
                 },
-                credentials: 'include',
                 body: JSON.stringify({
-                    nombre: nuevoPunto.nombre,
-                    direccion: nuevoPunto.direccion,
+                    nombre: nuevoPunto.nombre.trim(),
+                    direccion: nuevoPunto.direccion.trim(),
                     activo: true
                 })
             });
 
             if (response.ok) {
+                const puntoCreado = await response.json().catch(() => null);
                 Swal.fire('¡Éxito!', 'El punto se ha agregado correctamente.', 'success');
                 setNuevoPunto({ nombre: '', direccion: '' });
-                fetchPuntos();
+                if (puntoCreado && puntoCreado.id) {
+                    setPuntos(prev => [...prev, puntoCreado]);
+                } else {
+                    fetchPuntos();
+                }
             } else {
                 Swal.fire('Error', 'No se pudo crear el punto.', 'error');
             }
@@ -79,7 +81,6 @@ const GestionPuntos = () => {
                 headers: {
                     'Content-Type': 'application/json'
                 },
-                credentials: 'include',
                 body: JSON.stringify({
                     ...punto,
                     activo: !punto.activo
@@ -87,10 +88,9 @@ const GestionPuntos = () => {
             });
 
             if (response.ok) {
-                // Actualizamos localmente el estado para no tener que recargar todo
-                setPuntos(puntos.map(p => 
-                    p.id === punto.id ? { ...p, activo: !p.activo } : p
-                ));
+                setPuntos(prev =>
+                    prev.map(p => (p.id === punto.id ? { ...p, activo: !p.activo } : p))
+                );
                 Swal.fire({
                     toast: true,
                     position: 'top-end',
@@ -109,9 +109,9 @@ const GestionPuntos = () => {
     };
 
     const puntosFiltrados = puntos.filter(punto => {
-        const coincideTexto = punto.nombre.toLowerCase().includes(filtroTexto.toLowerCase()) || 
-                              (punto.direccion && punto.direccion.toLowerCase().includes(filtroTexto.toLowerCase()));
-        
+        const coincideTexto = punto.nombre.toLowerCase().includes(filtroTexto.toLowerCase()) ||
+            (punto.direccion && punto.direccion.toLowerCase().includes(filtroTexto.toLowerCase()));
+
         if (filtroEstado === 'activos') return coincideTexto && punto.activo;
         if (filtroEstado === 'inactivos') return coincideTexto && !punto.activo;
         return coincideTexto;
@@ -128,9 +128,9 @@ const GestionPuntos = () => {
                             <form onSubmit={handleSubmit}>
                                 <div className="mb-3">
                                     <label className="form-label fw-semibold">Nombre del Punto *</label>
-                                    <input 
-                                        type="text" 
-                                        className="form-control" 
+                                    <input
+                                        type="text"
+                                        className="form-control"
                                         name="nombre"
                                         placeholder="Ej. Estación Colegiales"
                                         value={nuevoPunto.nombre}
@@ -140,9 +140,9 @@ const GestionPuntos = () => {
                                 </div>
                                 <div className="mb-4">
                                     <label className="form-label fw-semibold">Dirección</label>
-                                    <input 
-                                        type="text" 
-                                        className="form-control" 
+                                    <input
+                                        type="text"
+                                        className="form-control"
                                         name="direccion"
                                         placeholder="Ej. Av. Federico Lacroze 3000"
                                         value={nuevoPunto.direccion}
@@ -162,16 +162,16 @@ const GestionPuntos = () => {
                     <div className="card shadow-sm border-0">
                         <div className="card-body p-4">
                             <h4 className="card-title fw-bold text-body-secondary mb-4">Puntos Disponibles</h4>
-                            
+
                             <div className="d-flex flex-column flex-md-row gap-3 mb-4">
-                                <input 
-                                    type="text" 
-                                    className="form-control" 
-                                    placeholder="Buscar por nombre o dirección..." 
+                                <input
+                                    type="text"
+                                    className="form-control"
+                                    placeholder="Buscar por nombre o dirección..."
                                     value={filtroTexto}
                                     onChange={(e) => setFiltroTexto(e.target.value)}
                                 />
-                                <select 
+                                <select
                                     className="form-select w-auto"
                                     value={filtroEstado}
                                     onChange={(e) => setFiltroEstado(e.target.value)}
@@ -220,7 +220,7 @@ const GestionPuntos = () => {
                                                         )}
                                                     </td>
                                                     <td className="text-center">
-                                                        <button 
+                                                        <button
                                                             className={`btn btn-sm ${punto.activo ? 'btn-outline-danger' : 'btn-outline-success'} fw-semibold`}
                                                             onClick={() => toggleActivo(punto)}
                                                         >
