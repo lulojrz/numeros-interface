@@ -1,16 +1,43 @@
-import React, { useContext, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import { NumerosContext } from '../context/NumerosContext';
+import Loading from './Loading';
 
 const PorEliminar = () => {
-    const { numeros, numerosCargados, numerosFiltrados, paginaNumeros, cargarProductos, eliminarNumero } = useContext(NumerosContext);
+    const { eliminarNumero } = useContext(NumerosContext);
+    const [porEliminar, setPorEliminar] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
     useEffect(() => {
-        if (!numerosCargados || numerosFiltrados || paginaNumeros !== 0) {
-            cargarProductos(0, false);
-        }
-    }, [numerosCargados, numerosFiltrados, paginaNumeros, cargarProductos]);
-    
-    const porEliminar = numeros.filter(n => n.tocar === false);
+        let activo = true;
+
+        const cargarPorEliminar = async () => {
+            setLoading(true);
+            try {
+                const res = await fetch(`${api}/api/numeros/por-eliminar`);
+                if (activo && res.ok) {
+                    const data = await res.json();
+                    setPorEliminar(Array.isArray(data) ? data : []);
+                }
+            } catch (e) {
+                console.error('Error al cargar números por eliminar:', e);
+            } finally {
+                if (activo) setLoading(false);
+            }
+        };
+
+        cargarPorEliminar();
+        return () => {
+            activo = false;
+        };
+    }, [api]);
+
+    const handleEliminar = async (id) => {
+        await eliminarNumero(id);
+        setPorEliminar(prev => prev.filter(n => n.id !== id));
+    };
+
+    if (loading) return <Loading />;
 
     return (
         <div className="mt-4">
@@ -44,9 +71,9 @@ const PorEliminar = () => {
                                         <td>{num.territorio}</td>
                                         <td>{num.edificio}</td>
                                         <td>
-                                            <button 
+                                            <button
                                                 className="btn btn-danger btn-sm"
-                                                onClick={() => eliminarNumero(num.id)}
+                                                onClick={() => handleEliminar(num.id)}
                                             >
                                                 <i className="bi bi-trash"></i> Eliminar
                                             </button>
@@ -72,9 +99,9 @@ const PorEliminar = () => {
                                     <p className="card-text mb-3 text-muted small">
                                         <strong>Edificio:</strong> {num.edificio}
                                     </p>
-                                    <button 
+                                    <button
                                         className="btn btn-outline-danger btn-sm w-100 fw-semibold"
-                                        onClick={() => eliminarNumero(num.id)}
+                                        onClick={() => handleEliminar(num.id)}
                                     >
                                         <i className="bi bi-trash"></i> Eliminar
                                     </button>

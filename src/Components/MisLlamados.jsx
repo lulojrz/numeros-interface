@@ -1,23 +1,45 @@
-import React, { useContext, useEffect } from 'react';
-import { NumerosContext } from '../context/NumerosContext';
+import React, { useState, useEffect } from 'react';
+import Loading from './Loading';
 
 const MisLlamados = () => {
-    const { numeros, numerosCargados, numerosFiltrados, paginaNumeros, cargarProductos } = useContext(NumerosContext);
+    const [misLlamados, setMisLlamados] = useState([]);
+    const [loading, setLoading] = useState(true);
     const loggedInUsername = localStorage.getItem('usuario');
+    const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
     useEffect(() => {
-        if (!numerosCargados || numerosFiltrados || paginaNumeros !== 0) {
-            cargarProductos(0, false);
-        }
-    }, [numerosCargados, numerosFiltrados, paginaNumeros, cargarProductos]);
+        if (!loggedInUsername) return;
+        let activo = true;
 
-    const misLlamados = numeros
-        .filter(n => {
-            const usuario = n.ultUsuario;
-            const nombreUsuario = typeof usuario === 'string' ? usuario : usuario?.usuario;
-            return nombreUsuario === loggedInUsername;
-        })
-        .sort((a, b) => new Date(b.ultimaFecha || 0) - new Date(a.ultimaFecha || 0));
+        const cargarMisLlamados = async () => {
+            setLoading(true);
+            try {
+                const res = await fetch(`${api}/api/numeros/mis-llamados?usuario=${encodeURIComponent(loggedInUsername)}`);
+                if (activo && res.ok) {
+                    const data = await res.json();
+                    setMisLlamados(Array.isArray(data) ? data : []);
+                }
+            } catch (e) {
+                console.error('Error al cargar mis llamados:', e);
+            } finally {
+                if (activo) setLoading(false);
+            }
+        };
+
+        cargarMisLlamados();
+        return () => {
+            activo = false;
+        };
+    }, [api, loggedInUsername]);
+
+    const formatearFecha = (ultimaFecha) => {
+        if (!ultimaFecha) return 'No registrado';
+        const fechaStr = ultimaFecha.split('T')[0];
+        const partes = fechaStr.split('-');
+        return partes.length === 3 ? `${partes[2]}/${partes[1]}/${partes[0]}` : ultimaFecha;
+    };
+
+    if (loading) return <Loading />;
 
     return (
         <div className="mt-4">
@@ -42,16 +64,7 @@ const MisLlamados = () => {
                                     <tr key={llamado.id}>
                                         <td>{llamado.numero}</td>
                                         <td>{llamado.direccion}</td>
-                                        <td>
-                                            {llamado.ultimaFecha 
-                                                ? (() => {
-                                                    const fechaStr = llamado.ultimaFecha.split('T')[0];
-                                                    const partes = fechaStr.split('-');
-                                                    return partes.length === 3 ? `${partes[2]}/${partes[1]}/${partes[0]}` : llamado.ultimaFecha;
-                                                })()
-                                                : "No registrado"
-                                            }
-                                        </td>
+                                        <td>{formatearFecha(llamado.ultimaFecha)}</td>
                                         <td>
                                             {llamado.contesta ? (
                                                 <span className="badge bg-success">Contesta</span>
@@ -82,15 +95,7 @@ const MisLlamados = () => {
                                         <strong>Dirección:</strong> {llamado.direccion}
                                     </p>
                                     <p className="card-text mb-0 text-muted small">
-                                        <strong>Fecha:</strong> {
-                                            llamado.ultimaFecha 
-                                                ? (() => {
-                                                    const fechaStr = llamado.ultimaFecha.split('T')[0];
-                                                    const partes = fechaStr.split('-');
-                                                    return partes.length === 3 ? `${partes[2]}/${partes[1]}/${partes[0]}` : llamado.ultimaFecha;
-                                                })()
-                                                : "No registrado"
-                                        }
+                                        <strong>Fecha:</strong> {formatearFecha(llamado.ultimaFecha)}
                                     </p>
                                 </div>
                             </div>
