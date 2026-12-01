@@ -5,21 +5,32 @@ import {
     PieChart, Pie, Cell, Tooltip as RechartsTooltip, Legend, ResponsiveContainer,
     BarChart, Bar, XAxis, YAxis, CartesianGrid
 } from 'recharts';
-//Función para calcular el año de servicio (Septiembre - Agosto)
+
+// Función para calcular el año de servicio (Septiembre - Agosto)
 const getServiceYear = (date = new Date()) => {
     const month = date.getMonth(); // 0 a 11 (8 = Septiembre)
     const year = date.getFullYear();
     return month >= 8 ? year + 1 : year;
 };
 
+// Evita desfase horario UTC-3 al parsear fechas YYYY-MM-DD o ISO
+const parsearFechaLocal = (fStr) => {
+    if (!fStr) return null;
+    const soloFecha = String(fStr).split('T')[0];
+    const d = new Date(`${soloFecha}T12:00:00`);
+    return Number.isNaN(d.getTime()) ? null : d;
+};
+
 const EstadisticasDashboard = () => {
     const navigate = useNavigate();
+    const { territorios: territoriosCache, cargarTerritorios } = useContext(NumerosContext);
+
     const [turnos, setTurnos] = useState([]);
     const [territorios, setTerritorios] = useState([]);
     const [loading, setLoading] = useState(true);
-    const api = import.meta.env.VITE_API_URL;
+    const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
-    // Año de servicio actual (ej: Oct 2026 -> Año de servicio 2027)
+    // Año de servicio actual (ej: Dic 2026 -> Año de servicio 2027)
     const currentServiceYear = getServiceYear();
     const [yearSelected, setYearSelected] = useState(currentServiceYear.toString());
 
@@ -47,23 +58,30 @@ const EstadisticasDashboard = () => {
     ];
     const COLORS_TELEFONICA = ['#10b981', '#cbd5e1'];
 
-    // Cargar todos los datos del dashboard en paralelo
+    // Cargar todos los datos del dashboard en paralelo (reutilizando caché de territorios si existe)
     useEffect(() => {
+        let activo = true;
+
         const fetchData = async () => {
             setLoading(true);
             try {
-                const [resTurnos, resTerritorios, resStatsTel] = await Promise.all([
-                    fetch(`${api}/api/turnos/todos?year=${yearSelected}`, { credentials: 'include' }),
-                    fetch(`${api}/territorios/traer?page=0&size=100`, { credentials: 'include' }),
-                    fetch(`${api}/api/numeros/estadisticas`, { credentials: 'include' })
+                const promesaTerritorios = (territoriosCache && territoriosCache.length > 0)
+                    ? Promise.resolve(territoriosCache)
+                    : cargarTerritorios();
+
+                const [resTurnos, dataTerritorios, resStatsTel] = await Promise.all([
+                    fetch(`${api}/api/turnos/todos?year=${yearSelected}`),
+                    promesaTerritorios,
+                    fetch(`${api}/api/numeros/estadisticas`)
                 ]);
+
+                if (!activo) return;
 
                 if (resTurnos.ok) {
                     setTurnos(await resTurnos.json());
                 }
-                if (resTerritorios.ok) {
-                    const dataTerr = await resTerritorios.json();
-                    setTerritorios(Array.isArray(dataTerr) ? dataTerr : (dataTerr.content || []));
+                if (Array.isArray(dataTerritorios)) {
+                    setTerritorios(dataTerritorios);
                 }
                 if (resStatsTel.ok) {
                     setStatsTelefonica(await resStatsTel.json());
@@ -71,65 +89,55 @@ const EstadisticasDashboard = () => {
             } catch (error) {
                 console.error("Error al cargar datos", error);
             } finally {
-                setLoading(false);
+                if (activo) setLoading(false);
             }
         };
 
         fetchData();
-    }, [api, yearSelected]);
+        return () => {
+            activo = false;
+        };
+    }, [api, yearSelected, territoriosCache, cargarTerritorios]);
 
-    // --- Pública Stats ---
-    const getPublicaStats = () => {
-        const hoy = new Date();
-        const mesActual = hoy.getMonth();
-        const añoActual = hoy.getFullYear();
+    // --- Pública Stats (12 meses del Año de Servicio: Septiembre a Agosto) ---
+    const { dataMensual, totalCuposCubiertos } = useMemo(() => {
+        const mesesSY = [
+            { mes: 8, label: 'Sep' },
+            { mes: 9, label: 'Oct' },
+            { mes: 10, label: 'Nov' },
+            { mes: 11, label: 'Dic' },
+            { mes: 0, label: 'Ene' },
+            { mes: 1, label: 'Feb' },
+            { mes: 2, label: 'Mar' },
+            { mes: 3, label: 'Abr' },
+            { mes: 4, label: 'May' },
+            { mes: 5, label: 'Jun' },
+            { mes: 6, label: 'Jul' },
+            { mes: 7, label: 'Ago' }
+        ];
 
-        const mesPasado = mesActual === 0 ? 11 : mesActual - 1;
-        const añoMesPasado = mesActual === 0 ? añoActual - 1 : añoActual;
-
-        let cubiertosEsteMes = 0;
-        let cubiertosMesPasado = 0;
-        const asistenciaPuntos = {};
+        const conteoPorMes = new Map(mesesSY.map(m => [m.mes, 0]));
+        let totalCupos = 0;
 
         turnos.forEach(turno => {
             if (!turno.fecha) return;
-            const [year, month] = turno.fecha.split('-').map(Number);
-            const turnoDate = new Date(year, month - 1);
-            const tMonth = turnoDate.getMonth();
-            const tYear = turnoDate.getFullYear();
-
+            const [, month] = turno.fecha.split('-').map(Number);
+            const tMonth = month - 1;
             const cuposOcupados = (turno.publicador1 ? 1 : 0) + (turno.publicador2 ? 1 : 0);
 
-            if (tYear === añoActual && tMonth === mesActual) {
-                cubiertosEsteMes += cuposOcupados;
-            } else if (tYear === añoMesPasado && tMonth === mesPasado) {
-                cubiertosMesPasado += cuposOcupados;
-            }
-
-            if (turno.punto && turno.punto.nombre) {
-                if (!asistenciaPuntos[turno.punto.nombre]) {
-                    asistenciaPuntos[turno.punto.nombre] = { ocupados: 0, total: 0 };
-                }
-                asistenciaPuntos[turno.punto.nombre].ocupados += cuposOcupados > 0 ? 1 : 0;
-                asistenciaPuntos[turno.punto.nombre].total += 1;
+            if (conteoPorMes.has(tMonth)) {
+                conteoPorMes.set(tMonth, conteoPorMes.get(tMonth) + cuposOcupados);
+                totalCupos += cuposOcupados;
             }
         });
 
-        const dataMensual = [
-            { name: 'Mes Pasado', 'Turnos Cubiertos': cubiertosMesPasado },
-            { name: 'Este Mes', 'Turnos Cubiertos': cubiertosEsteMes }
-        ];
+        const mensual = mesesSY.map(m => ({
+            name: m.label,
+            'Cupos Cubiertos': conteoPorMes.get(m.mes) || 0
+        }));
 
-        const dataPuntos = Object.keys(asistenciaPuntos)
-            .map(nombre => {
-                const p = asistenciaPuntos[nombre];
-                const porcentaje = p.total > 0 ? Math.round((p.ocupados / p.total) * 100) : 0;
-                return { nombre, porcentaje, ocupados: p.ocupados, total: p.total };
-            })
-            .sort((a, b) => a.porcentaje - b.porcentaje);
-
-        return { dataMensual, dataPuntos };
-    };
+        return { dataMensual: mensual, totalCuposCubiertos: totalCupos };
+    }, [turnos]);
 
     // --- Territorios Stats y Alarmas ---
     const terrStats = useMemo(() => {
@@ -144,8 +152,8 @@ const EstadisticasDashboard = () => {
 
         let nunca = 0;
         let recientes = 0; // <= 30 dias
-        let medios = 0; // 31 a 90 dias
-        let antiguos = 0; // > 90 dias
+        let medios = 0;    // 31 a 90 dias
+        let antiguos = 0;  // > 90 dias
 
         const hoy = new Date();
 
@@ -155,25 +163,24 @@ const EstadisticasDashboard = () => {
         const finSY = new Date(syNum, 7, 31, 23, 59, 59);     // 31 de Agosto
 
         let cubiertosEnSY = 0;
-
         const alarmasList = [];
 
         territorios.forEach(t => {
-            // Chequear si se trabajó dentro de este año de servicio
+            // Chequear si se trabajó dentro de este año de servicio (en horario local)
             let trabajadoEnEsteSY = false;
             if (t.ultimaFechaTrabajada) {
-                const f = new Date(t.ultimaFechaTrabajada);
-                if (f >= inicioSY && f <= finSY) trabajadoEnEsteSY = true;
+                const f = parsearFechaLocal(t.ultimaFechaTrabajada);
+                if (f && f >= inicioSY && f <= finSY) trabajadoEnEsteSY = true;
             }
-            if (!trabajadoEnEsteSY && t.fechasTrabajado && Array.isArray(t.fechasTrabajado)) {
+            if (!trabajadoEnEsteSY && Array.isArray(t.fechasTrabajado)) {
                 trabajadoEnEsteSY = t.fechasTrabajado.some(fStr => {
-                    const f = new Date(fStr);
-                    return f >= inicioSY && f <= finSY;
+                    const f = parsearFechaLocal(fStr);
+                    return f && f >= inicioSY && f <= finSY;
                 });
             }
             if (trabajadoEnEsteSY) cubiertosEnSY++;
 
-            // Chequeo de inactividad / alarmas
+            // Chequeo de inactividad / alarmas (estado actual)
             if (!t.ultimaFechaTrabajada) {
                 nunca++;
                 alarmasList.push({
@@ -184,8 +191,8 @@ const EstadisticasDashboard = () => {
                     meses: 'Sin visitas'
                 });
             } else {
-                const fecha = new Date(t.ultimaFechaTrabajada);
-                const diffTime = Math.abs(hoy - fecha);
+                const fecha = parsearFechaLocal(t.ultimaFechaTrabajada) || new Date(t.ultimaFechaTrabajada);
+                const diffTime = Math.max(0, hoy - fecha);
                 const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
                 if (diffDays <= 30) recientes++;
@@ -239,7 +246,7 @@ const EstadisticasDashboard = () => {
         };
     }, [territorios, yearSelected]);
 
-    // --- Métricas de Edificios y Departamentos ---
+    // --- Métricas de Edificios y Departamentos (Estado Actual) ---
     const edificiosStats = useMemo(() => {
         let totalEdificios = 0;
         let totalDeptos = 0;
@@ -324,8 +331,6 @@ const EstadisticasDashboard = () => {
             topEdificios: ranking.slice(0, 5)
         };
     }, [territorios]);
-
-    const { dataMensual, dataPuntos } = getPublicaStats();
 
     if (loading) {
         return (
@@ -461,7 +466,9 @@ const EstadisticasDashboard = () => {
                 <div className="col-12 col-md-4">
                     <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3">
                         <div className="d-flex justify-content-between align-items-center mb-2">
-                            <span className="text-body-secondary small fw-bold text-uppercase">Territorios Asignados</span>
+                            <span className="text-body-secondary small fw-bold text-uppercase">
+                                Territorios Asignados <span className="text-muted fw-normal">(Hoy)</span>
+                            </span>
                             <span className="badge bg-info bg-opacity-10 text-info rounded-pill p-2">
                                 <i className="bi bi-person-check fs-5"></i>
                             </span>
@@ -484,7 +491,9 @@ const EstadisticasDashboard = () => {
                 <div className="col-12 col-md-4">
                     <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3">
                         <div className="d-flex justify-content-between align-items-center mb-2">
-                            <span className="text-body-secondary small fw-bold text-uppercase">Efectividad en Edificios</span>
+                            <span className="text-body-secondary small fw-bold text-uppercase">
+                                Efectividad en Edificios <span className="text-muted fw-normal">(Actual)</span>
+                            </span>
                             <span className="badge bg-success bg-opacity-10 text-success rounded-pill p-2">
                                 <i className="bi bi-building-check fs-5"></i>
                             </span>
@@ -515,10 +524,13 @@ const EstadisticasDashboard = () => {
                 {/* 1. Edificios: Estados de Timbres */}
                 <div className="col-12 col-xl-6">
                     <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3 p-md-4" style={{ minWidth: 0 }}>
-                        <h5 className="fw-bold text-primary mb-1">
-                            <i className="bi bi-buildings me-2"></i>
-                            Porteros y Timbres de Edificios
-                        </h5>
+                        <div className="d-flex justify-content-between align-items-start gap-2 mb-1">
+                            <h5 className="fw-bold text-primary mb-0">
+                                <i className="bi bi-buildings me-2"></i>
+                                Porteros y Timbres de Edificios
+                            </h5>
+                            <span className="badge bg-body-tertiary text-body-secondary border rounded-pill">Estado actual</span>
+                        </div>
                         <p className="text-body-secondary small mb-3">
                             Distribución de estados en los {edificiosStats.totalEdificios} edificios ({edificiosStats.totalDeptos} departamentos).
                         </p>
@@ -576,10 +588,13 @@ const EstadisticasDashboard = () => {
                 {/* 2. Territorios: Antigüedad de Trabajo */}
                 <div className="col-12 col-xl-6">
                     <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3 p-md-4" style={{ minWidth: 0 }}>
-                        <h5 className="fw-bold text-warning mb-1">
-                            <i className="bi bi-clock-history me-2"></i>
-                            Antigüedad de Territorios
-                        </h5>
+                        <div className="d-flex justify-content-between align-items-start gap-2 mb-1">
+                            <h5 className="fw-bold text-warning mb-0">
+                                <i className="bi bi-clock-history me-2"></i>
+                                Antigüedad de Territorios
+                            </h5>
+                            <span className="badge bg-body-tertiary text-body-secondary border rounded-pill">Estado actual</span>
+                        </div>
                         <p className="text-body-secondary small mb-3">
                             Tiempo transcurrido desde la última vez que fueron trabajados.
                         </p>
@@ -605,10 +620,13 @@ const EstadisticasDashboard = () => {
                 {/* 3. Telefónica: Progreso */}
                 <div className="col-12 col-md-6">
                     <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3 p-md-4" style={{ minWidth: 0 }}>
-                        <h5 className="fw-bold text-success mb-1">
-                            <i className="bi bi-telephone-fill me-2"></i>
-                            Progreso Telefónico
-                        </h5>
+                        <div className="d-flex justify-content-between align-items-start gap-2 mb-1">
+                            <h5 className="fw-bold text-success mb-0">
+                                <i className="bi bi-telephone-fill me-2"></i>
+                                Progreso Telefónico
+                            </h5>
+                            <span className="badge bg-body-tertiary text-body-secondary border rounded-pill">Estado actual</span>
+                        </div>
                         <p className="text-body-secondary small mb-3">
                             Porcentaje de números con respuesta en la base telefónica.
                         </p>
@@ -646,7 +664,7 @@ const EstadisticasDashboard = () => {
                     </div>
                 </div>
 
-                {/* 4. Pública: Comparativa Mensual de Turnos */}
+                {/* 4. Pública: Evolución Mensual del Año de Servicio */}
                 <div className="col-12 col-md-6">
                     <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3 p-md-4" style={{ minWidth: 0 }}>
                         <h5 className="fw-bold text-info mb-1">
@@ -654,24 +672,24 @@ const EstadisticasDashboard = () => {
                             Turnos de Predicación Pública (Año {syNum})
                         </h5>
                         <p className="text-body-secondary small mb-3">
-                            Cupos de turnos cubiertos en el período de servicio.
+                            Cupos cubiertos por mes (Septiembre {syNum - 1} – Agosto {syNum}).
                         </p>
 
                         <div style={{ height: '240px', width: '100%', minWidth: 0, overflow: 'hidden' }}>
                             <ResponsiveContainer width="100%" height="100%">
                                 <BarChart data={dataMensual} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
                                     <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                                    <XAxis dataKey="name" axisLine={false} tickLine={false} />
-                                    <YAxis axisLine={false} tickLine={false} width={30} />
+                                    <XAxis dataKey="name" axisLine={false} tickLine={false} interval={0} fontSize={12} />
+                                    <YAxis axisLine={false} tickLine={false} width={30} allowDecimals={false} />
                                     <RechartsTooltip cursor={{ fill: 'rgba(0,0,0,0.05)' }} />
-                                    <Bar dataKey="Turnos Cubiertos" fill="#0ea5e9" radius={[4, 4, 0, 0]} barSize={45} />
+                                    <Bar dataKey="Cupos Cubiertos" fill="#0ea5e9" radius={[4, 4, 0, 0]} barSize={20} />
                                 </BarChart>
                             </ResponsiveContainer>
                         </div>
 
                         <div className="text-center mt-2">
                             <span className="text-body-secondary small">
-                                {turnos.length} turnos registrados en el Año de Servicio {syNum}
+                                {turnos.length} turnos ({totalCuposCubiertos} cupos cubiertos) en el Año de Servicio {syNum}
                             </span>
                         </div>
                     </div>
