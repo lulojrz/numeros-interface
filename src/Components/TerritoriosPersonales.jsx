@@ -20,7 +20,7 @@ const formatearTelefonoWhatsApp = (telefonoRaw) => {
 
 const TerritoriosPersonales = () => {
     const loggedInUsername = localStorage.getItem('usuario');
-    const privilegio = localStorage.getItem('asignacion');
+    const asignacion = localStorage.getItem('asignacion');
     const isAdmin = asignacion=="telefonica" || asignacion =="soporte"|| asignacion == "territorios"||asignacion=="servicio" ;
 
     const [mostrarMapa, setMostrarMapa] = useState(false);
