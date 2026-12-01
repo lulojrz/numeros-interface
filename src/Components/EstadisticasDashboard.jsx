@@ -6,7 +6,7 @@ import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid
 } from 'recharts';
 
-// Función para calcular el año de servicio (Septiembre - Agosto)
+// Función para calcular el año de servicio vigente (Septiembre - Agosto)
 const getServiceYear = (date = new Date()) => {
     const month = date.getMonth(); // 0 a 11 (8 = Septiembre)
     const year = date.getFullYear();
@@ -30,9 +30,7 @@ const EstadisticasDashboard = () => {
     const [loading, setLoading] = useState(true);
     const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
-    // Año de servicio actual (ej: Dic 2026 -> Año de servicio 2027)
     const currentServiceYear = getServiceYear();
-    const [yearSelected, setYearSelected] = useState(currentServiceYear.toString());
 
     // --- Telefónica Stats ---
     const [statsTelefonica, setStatsTelefonica] = useState({
@@ -70,7 +68,7 @@ const EstadisticasDashboard = () => {
                     : cargarTerritorios();
 
                 const [resTurnos, dataTerritorios, resStatsTel] = await Promise.all([
-                    fetch(`${api}/api/turnos/todos?year=${yearSelected}`),
+                    fetch(`${api}/api/turnos/todos?year=${currentServiceYear}`),
                     promesaTerritorios,
                     fetch(`${api}/api/numeros/estadisticas`)
                 ]);
@@ -97,9 +95,9 @@ const EstadisticasDashboard = () => {
         return () => {
             activo = false;
         };
-    }, [api, yearSelected, territoriosCache, cargarTerritorios]);
+    }, [api, currentServiceYear, territoriosCache, cargarTerritorios]);
 
-    // --- Pública Stats (12 meses del Año de Servicio: Septiembre a Agosto) ---
+    // --- Pública Stats (12 meses del Año de Servicio vigente: Septiembre a Agosto) ---
     const { dataMensual, totalCuposCubiertos } = useMemo(() => {
         const mesesSY = [
             { mes: 8, label: 'Sep' },
@@ -157,16 +155,14 @@ const EstadisticasDashboard = () => {
 
         const hoy = new Date();
 
-        // Rango de fechas del año de servicio seleccionado (1 Sept del año anterior al 31 Ago del año actual)
-        const syNum = parseInt(yearSelected, 10);
-        const inicioSY = new Date(syNum - 1, 8, 1, 0, 0, 0); // 1 de Septiembre
-        const finSY = new Date(syNum, 7, 31, 23, 59, 59);     // 31 de Agosto
+        // Rango de fechas del año de servicio vigente (1 Sept del año anterior al 31 Ago del año actual)
+        const inicioSY = new Date(currentServiceYear - 1, 8, 1, 0, 0, 0);
+        const finSY = new Date(currentServiceYear, 7, 31, 23, 59, 59);
 
         let cubiertosEnSY = 0;
         const alarmasList = [];
 
         territorios.forEach(t => {
-            // Chequear si se trabajó dentro de este año de servicio (en horario local)
             let trabajadoEnEsteSY = false;
             if (t.ultimaFechaTrabajada) {
                 const f = parsearFechaLocal(t.ultimaFechaTrabajada);
@@ -180,7 +176,6 @@ const EstadisticasDashboard = () => {
             }
             if (trabajadoEnEsteSY) cubiertosEnSY++;
 
-            // Chequeo de inactividad / alarmas (estado actual)
             if (!t.ultimaFechaTrabajada) {
                 nunca++;
                 alarmasList.push({
@@ -199,7 +194,6 @@ const EstadisticasDashboard = () => {
                 else if (diffDays <= 90) medios++;
                 else antiguos++;
 
-                // Alarma si pasaron más de 120 días (4 meses)
                 if (diffDays >= 180) {
                     alarmasList.push({
                         ...t,
@@ -244,9 +238,9 @@ const EstadisticasDashboard = () => {
             porcentajeCoberturaSY,
             alarmasList
         };
-    }, [territorios, yearSelected]);
+    }, [territorios, currentServiceYear]);
 
-    // --- Métricas de Edificios y Departamentos (Estado Actual) ---
+    // --- Métricas de Edificios y Departamentos ---
     const edificiosStats = useMemo(() => {
         let totalEdificios = 0;
         let totalDeptos = 0;
@@ -342,12 +336,10 @@ const EstadisticasDashboard = () => {
         );
     }
 
-    const syNum = parseInt(yearSelected, 10);
-
     return (
         <div className="container-fluid p-0 mt-3 pb-5" style={{ minWidth: 0, overflowX: 'hidden' }}>
 
-            {/* Header y Selector de Año de Servicio */}
+            {/* Header */}
             <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4 bg-body p-3 rounded-4 shadow-sm border">
                 <div>
                     <h4 className="fw-bold text-body m-0 d-flex align-items-center gap-2">
@@ -355,32 +347,8 @@ const EstadisticasDashboard = () => {
                         Tablero de Estadísticas
                     </h4>
                     <span className="text-body-secondary small">
-                        Año teocrático de servicio: Septiembre {syNum - 1} a Agosto {syNum}
+                        Año de servicio {currentServiceYear} (Septiembre {currentServiceYear - 1} – Agosto {currentServiceYear})
                     </span>
-                </div>
-
-                <div className="d-flex align-items-center bg-body-tertiary rounded-pill px-3 py-1 border shadow-sm">
-                    <i className="bi bi-calendar-check text-primary me-2"></i>
-                    <span className="text-body-secondary fw-semibold small me-2">Año de Servicio:</span>
-                    <select
-                        className="form-select form-select-sm border-0 bg-transparent fw-bold text-primary p-0 pe-3"
-                        value={yearSelected}
-                        onChange={(e) => setYearSelected(e.target.value)}
-                        style={{ width: 'auto', cursor: 'pointer', outline: 'none', boxShadow: 'none' }}
-                    >
-                        <option value={currentServiceYear + 1}>
-                            {currentServiceYear + 1} (Sept {currentServiceYear} - Ago {currentServiceYear + 1})
-                        </option>
-                        <option value={currentServiceYear}>
-                            {currentServiceYear} (Sept {currentServiceYear - 1} - Ago {currentServiceYear}) [Actual]
-                        </option>
-                        <option value={currentServiceYear - 1}>
-                            {currentServiceYear - 1} (Sept {currentServiceYear - 2} - Ago {currentServiceYear - 1})
-                        </option>
-                        <option value={currentServiceYear - 2}>
-                            {currentServiceYear - 2} (Sept {currentServiceYear - 3} - Ago {currentServiceYear - 2})
-                        </option>
-                    </select>
                 </div>
             </div>
 
@@ -443,7 +411,7 @@ const EstadisticasDashboard = () => {
                 <div className="col-12 col-md-4">
                     <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3">
                         <div className="d-flex justify-content-between align-items-center mb-2">
-                            <span className="text-body-secondary small fw-bold text-uppercase">Cobertura Año {syNum}</span>
+                            <span className="text-body-secondary small fw-bold text-uppercase">Cobertura Año {currentServiceYear}</span>
                             <span className="badge bg-primary bg-opacity-10 text-primary rounded-pill p-2">
                                 <i className="bi bi-calendar-range fs-5"></i>
                             </span>
@@ -466,9 +434,7 @@ const EstadisticasDashboard = () => {
                 <div className="col-12 col-md-4">
                     <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3">
                         <div className="d-flex justify-content-between align-items-center mb-2">
-                            <span className="text-body-secondary small fw-bold text-uppercase">
-                                Territorios Asignados <span className="text-muted fw-normal">(Hoy)</span>
-                            </span>
+                            <span className="text-body-secondary small fw-bold text-uppercase">Territorios Asignados</span>
                             <span className="badge bg-info bg-opacity-10 text-info rounded-pill p-2">
                                 <i className="bi bi-person-check fs-5"></i>
                             </span>
@@ -491,9 +457,7 @@ const EstadisticasDashboard = () => {
                 <div className="col-12 col-md-4">
                     <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3">
                         <div className="d-flex justify-content-between align-items-center mb-2">
-                            <span className="text-body-secondary small fw-bold text-uppercase">
-                                Efectividad en Edificios <span className="text-muted fw-normal">(Actual)</span>
-                            </span>
+                            <span className="text-body-secondary small fw-bold text-uppercase">Efectividad en Edificios</span>
                             <span className="badge bg-success bg-opacity-10 text-success rounded-pill p-2">
                                 <i className="bi bi-building-check fs-5"></i>
                             </span>
@@ -524,13 +488,10 @@ const EstadisticasDashboard = () => {
                 {/* 1. Edificios: Estados de Timbres */}
                 <div className="col-12 col-xl-6">
                     <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3 p-md-4" style={{ minWidth: 0 }}>
-                        <div className="d-flex justify-content-between align-items-start gap-2 mb-1">
-                            <h5 className="fw-bold text-primary mb-0">
-                                <i className="bi bi-buildings me-2"></i>
-                                Porteros y Timbres de Edificios
-                            </h5>
-                            <span className="badge bg-body-tertiary text-body-secondary border rounded-pill">Estado actual</span>
-                        </div>
+                        <h5 className="fw-bold text-primary mb-1">
+                            <i className="bi bi-buildings me-2"></i>
+                            Porteros y Timbres de Edificios
+                        </h5>
                         <p className="text-body-secondary small mb-3">
                             Distribución de estados en los {edificiosStats.totalEdificios} edificios ({edificiosStats.totalDeptos} departamentos).
                         </p>
@@ -588,13 +549,10 @@ const EstadisticasDashboard = () => {
                 {/* 2. Territorios: Antigüedad de Trabajo */}
                 <div className="col-12 col-xl-6">
                     <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3 p-md-4" style={{ minWidth: 0 }}>
-                        <div className="d-flex justify-content-between align-items-start gap-2 mb-1">
-                            <h5 className="fw-bold text-warning mb-0">
-                                <i className="bi bi-clock-history me-2"></i>
-                                Antigüedad de Territorios
-                            </h5>
-                            <span className="badge bg-body-tertiary text-body-secondary border rounded-pill">Estado actual</span>
-                        </div>
+                        <h5 className="fw-bold text-warning mb-1">
+                            <i className="bi bi-clock-history me-2"></i>
+                            Antigüedad de Territorios
+                        </h5>
                         <p className="text-body-secondary small mb-3">
                             Tiempo transcurrido desde la última vez que fueron trabajados.
                         </p>
@@ -620,13 +578,10 @@ const EstadisticasDashboard = () => {
                 {/* 3. Telefónica: Progreso */}
                 <div className="col-12 col-md-6">
                     <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3 p-md-4" style={{ minWidth: 0 }}>
-                        <div className="d-flex justify-content-between align-items-start gap-2 mb-1">
-                            <h5 className="fw-bold text-success mb-0">
-                                <i className="bi bi-telephone-fill me-2"></i>
-                                Progreso Telefónico
-                            </h5>
-                            <span className="badge bg-body-tertiary text-body-secondary border rounded-pill">Estado actual</span>
-                        </div>
+                        <h5 className="fw-bold text-success mb-1">
+                            <i className="bi bi-telephone-fill me-2"></i>
+                            Progreso Telefónico
+                        </h5>
                         <p className="text-body-secondary small mb-3">
                             Porcentaje de números con respuesta en la base telefónica.
                         </p>
@@ -669,10 +624,10 @@ const EstadisticasDashboard = () => {
                     <div className="card border-0 shadow-sm rounded-4 h-100 bg-body p-3 p-md-4" style={{ minWidth: 0 }}>
                         <h5 className="fw-bold text-info mb-1">
                             <i className="bi bi-calendar3 me-2"></i>
-                            Turnos de Predicación Pública (Año {syNum})
+                            Turnos de Predicación Pública
                         </h5>
                         <p className="text-body-secondary small mb-3">
-                            Cupos cubiertos por mes (Septiembre {syNum - 1} – Agosto {syNum}).
+                            Cupos cubiertos por mes (Septiembre {currentServiceYear - 1} – Agosto {currentServiceYear}).
                         </p>
 
                         <div style={{ height: '240px', width: '100%', minWidth: 0, overflow: 'hidden' }}>
@@ -689,7 +644,7 @@ const EstadisticasDashboard = () => {
 
                         <div className="text-center mt-2">
                             <span className="text-body-secondary small">
-                                {turnos.length} turnos ({totalCuposCubiertos} cupos cubiertos) en el Año de Servicio {syNum}
+                                {turnos.length} turnos ({totalCuposCubiertos} cupos cubiertos) en el ciclo actual
                             </span>
                         </div>
                     </div>
