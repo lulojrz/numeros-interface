@@ -14,6 +14,7 @@ export const NumerosProvider = ({ children }) => {
     const [numerosFiltrados, setNumerosFiltrados] = useState(false)
     const [paginaNumeros, setPaginaNumeros] = useState(0)
     const paginaNumerosRef = useRef(0)
+    const ultimaVerificacionRef = useRef(0)
     const [error, setError] = useState(false)
     const [loading, setLoading] = useState(false)
     const [isAuthenticated, setIsAuth] = useState(false)
@@ -62,6 +63,7 @@ export const NumerosProvider = ({ children }) => {
     const limpiarSesionLocal = useCallback(() => {
         ['token', 'isAuth', 'usuario', 'usuarioId', 'privilegio', 'asignacion', 'habilitacionPublica', 'conductor']
             .forEach(key => localStorage.removeItem(key));
+        ultimaVerificacionRef.current = 0;
         setIsAuth(false);
     }, []);
 
@@ -73,7 +75,11 @@ export const NumerosProvider = ({ children }) => {
         let active = true;
 
         const verificarSesion = async () => {
-            setAuthReady(false);
+            // Solo bloquear la interfaz con authReady=false en la carga inicial
+            const esCargaInicial = ultimaVerificacionRef.current === 0;
+            if (esCargaInicial) {
+                setAuthReady(false);
+            }
             setAuthCheckError(null);
 
             const token = localStorage.getItem('token');
@@ -108,6 +114,7 @@ export const NumerosProvider = ({ children }) => {
                 }
 
                 if (active) {
+                    ultimaVerificacionRef.current = Date.now();
                     localStorage.setItem('usuario', usuarioActual.usuario);
                     localStorage.setItem('usuarioId', usuarioActual.id ?? '');
                     localStorage.setItem('privilegio', usuarioActual.privilegio || '');
@@ -138,9 +145,14 @@ export const NumerosProvider = ({ children }) => {
     }, [api, limpiarSesionLocal, sessionCheckAttempt]);
 
     useEffect(() => {
+        const TIEMPO_MINIMO_REVALIDACION_MS = 10 * 60 * 1000; // 10 minutos
+
         const verificarAlVolver = () => {
             if (document.visibilityState === 'visible' && localStorage.getItem('isAuth') === 'true') {
-                reintentarVerificacionSesion();
+                const tiempoTranscurrido = Date.now() - ultimaVerificacionRef.current;
+                if (tiempoTranscurrido > TIEMPO_MINIMO_REVALIDACION_MS) {
+                    reintentarVerificacionSesion();
+                }
             }
         };
         document.addEventListener('visibilitychange', verificarAlVolver);
