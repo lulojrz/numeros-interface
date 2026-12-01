@@ -4,6 +4,7 @@ import { exportarS13 } from '../utils/exportS13';
 import { obtenerConflictoAsignacion, obtenerEstadoAsignacion } from '../utils/territorioAsignaciones';
 import { fetchConCsrf } from '../utils/csrf';
 import { TAMANO_PAGINA_TERRITORIOS, traerPaginaTerritorios, traerTodosLosTerritorios } from '../utils/territorios';
+import { traerTodosLosUsuarios } from '../utils/usuarios';
 import imageCompression from 'browser-image-compression';
 
 const GestionEdificios = () => {
@@ -21,15 +22,30 @@ const GestionEdificios = () => {
     const [mapaViewer, setMapaViewer] = useState(null);
     const [busquedaTerritorio, setBusquedaTerritorio] = useState('');
 
-    const api = import.meta.env.VITE_API_URL;
+    const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
     const Toast = Swal.mixin({
         toast: true, position: 'top-end', showConfirmButton: false, timer: 3000, timerProgressBar: true
     });
 
+    // 1. Cargar todos los usuarios una sola vez al montar el componente
+    useEffect(() => {
+        let activo = true;
+        traerTodosLosUsuarios(api)
+            .then(lista => {
+                if (activo) setUsuarios(Array.isArray(lista) ? lista : []);
+            })
+            .catch(error => {
+                console.error("Error cargando usuarios:", error);
+            });
+        return () => {
+            activo = false;
+        };
+    }, [api]);
+
+    // 2. Cargar/recargar únicamente la página actual de territorios
     const fetchData = useCallback(async (pagina = paginaTerritorios) => {
         setLoading(true);
         try {
-            const timestamp = new Date().getTime();
             const territoriosPagina = await traerPaginaTerritorios(api, pagina);
             if (territoriosPagina.length === 0 && pagina > 0) {
                 setPaginaTerritorios(pagina - 1);
@@ -37,9 +53,6 @@ const GestionEdificios = () => {
                 setTerritorios(territoriosPagina);
                 setHayMasTerritorios(territoriosPagina.length === TAMANO_PAGINA_TERRITORIOS);
             }
-
-            const resUsu = await fetch(`${api}/usuarios?t=${timestamp}`, { credentials: 'include' });
-            if (resUsu.ok) setUsuarios(await resUsu.json());
         } catch (error) {
             console.error("Error cargando datos:", error);
             await Swal.fire({
@@ -128,7 +141,6 @@ const GestionEdificios = () => {
 
                 const res = await fetchConCsrf(`${api}/territorios/agregar`, {
                     method: 'POST',
-                    credentials: 'include',
                     body: formData
                 });
 
@@ -174,7 +186,6 @@ const GestionEdificios = () => {
             const res = await fetchConCsrf(`${api}/territorios/editar/${territorio.id}`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
                 body: JSON.stringify(updated)
             });
             if (res.ok) {
@@ -203,7 +214,7 @@ const GestionEdificios = () => {
         });
         if (result.isConfirmed) {
             try {
-                const res = await fetchConCsrf(`${api}/territorios/borrar/${id}`, { method: 'DELETE', credentials: 'include' });
+                const res = await fetchConCsrf(`${api}/territorios/borrar/${id}`, { method: 'DELETE' });
                 if (res.ok) {
                     Toast.fire({ icon: 'success', title: 'Territorio borrado' });
                     setTerritorioSeleccionado(null);
@@ -242,7 +253,6 @@ const GestionEdificios = () => {
                 const res = await fetchConCsrf(`${api}/manzanas/agregar`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
                     body: JSON.stringify(formValues)
                 });
                 if (res.ok) {
@@ -256,7 +266,7 @@ const GestionEdificios = () => {
     const borrarManzana = async (id) => {
         if (confirm("¿Seguro que deseas borrar esta manzana?")) {
             try {
-                const res = await fetchConCsrf(`${api}/manzanas/borrar/${id}`, { method: 'DELETE', credentials: 'include' });
+                const res = await fetchConCsrf(`${api}/manzanas/borrar/${id}`, { method: 'DELETE' });
                 if (res.ok) {
                     Toast.fire({ icon: 'success', title: 'Manzana borrada' });
                     fetchData();
@@ -332,7 +342,6 @@ const GestionEdificios = () => {
                 const res = await fetchConCsrf(`${api}/edificios/agregar`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
                     body: JSON.stringify(formValues)
                 });
                 if (res.ok) {
@@ -348,7 +357,7 @@ const GestionEdificios = () => {
     const borrarEdificio = async (id) => {
         if (confirm("¿Borrar este edificio y todos sus timbres?")) {
             try {
-                const res = await fetchConCsrf(`${api}/edificios/borrar/${id}`, { method: 'DELETE', credentials: 'include' });
+                const res = await fetchConCsrf(`${api}/edificios/borrar/${id}`, { method: 'DELETE' });
                 if (res.ok) {
                     Toast.fire({ icon: 'success', title: 'Borrado' });
                     setEdificioSeleccionado(null);
@@ -383,7 +392,6 @@ const GestionEdificios = () => {
                 const res = await fetchConCsrf(`${api}/departamentos/agregar`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
                     body: JSON.stringify(formValues)
                 });
                 if (res.ok) fetchData();
@@ -394,7 +402,7 @@ const GestionEdificios = () => {
     const borrarDpto = async (id) => {
         if (confirm("¿Borrar este timbre?")) {
             try {
-                const res = await fetchConCsrf(`${api}/departamentos/borrar/${id}`, { method: 'DELETE', credentials: 'include' });
+                const res = await fetchConCsrf(`${api}/departamentos/borrar/${id}`, { method: 'DELETE' });
                 if (res.ok) fetchData();
             } catch (e) { }
         }
