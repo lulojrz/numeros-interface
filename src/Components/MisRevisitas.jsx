@@ -1,11 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import Swal from 'sweetalert2';
 import { fetchConCsrf } from '../utils/csrf';
+import { NumerosContext } from '../context/NumerosContext';
 
 const MisRevisitas = () => {
+    const { setTerritorios } = useContext(NumerosContext);
     const [revisitas, setRevisitas] = useState([]);
     const [loading, setLoading] = useState(true);
-    const api = import.meta.env.VITE_API_URL;
+    const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
     const usuarioId = localStorage.getItem('usuarioId');
 
     const fetchData = async () => {
@@ -15,16 +17,15 @@ const MisRevisitas = () => {
             return;
         }
         try {
-            const timestamp = new Date().getTime();
-            const res = await fetch(`${api}/territorios/traer?t=${timestamp}`, { credentials: 'include' });
+            const res = await fetch(`${api}/territorios/traer?page=0&size=100`);
             if (res.ok) {
-                const territorios = await res.json();
+                const data = await res.json();
+                const territorios = Array.isArray(data) ? data : (data.content || []);
                 let misRev = [];
                 territorios.forEach(t => {
                     t.manzanas?.forEach(m => {
                         m.edificios?.forEach(e => {
                             e.departamentos?.forEach(d => {
-                                // Asegurarse que es una revisita y pertenece al usuario actual
                                 if (d.estado === 'Revisita' && String(d.idPublicador) === String(usuarioId)) {
                                     misRev.push({
                                         ...d,
@@ -48,6 +49,26 @@ const MisRevisitas = () => {
         fetchData();
     }, [usuarioId]);
 
+    // Sincroniza también la caché global de territorios si ya estaba cargada
+    const sincronizarCacheTerritorios = (dptoId, cambios) => {
+        if (!setTerritorios) return;
+        setTerritorios(prev => {
+            if (!Array.isArray(prev) || prev.length === 0) return prev;
+            return prev.map(t => ({
+                ...t,
+                manzanas: t.manzanas?.map(m => ({
+                    ...m,
+                    edificios: m.edificios?.map(e => ({
+                        ...e,
+                        departamentos: e.departamentos?.map(d =>
+                            d.id === dptoId ? { ...d, ...cambios } : d
+                        )
+                    }))
+                }))
+            }));
+        });
+    };
+
     const editarObservaciones = async (dpto) => {
         const { value: observaciones } = await Swal.fire({
             title: 'Editar Observaciones',
@@ -58,18 +79,23 @@ const MisRevisitas = () => {
             confirmButtonText: 'Guardar',
             cancelButtonText: 'Cancelar'
         });
-        
+
         if (observaciones !== undefined && observaciones !== dpto.observaciones) {
+            const { direccionEdificio, ...dptoPayload } = dpto;
             try {
                 const res = await fetchConCsrf(`${api}/departamentos/editar/${dpto.id}`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify({...dpto, observaciones})
+                    body: JSON.stringify({ ...dptoPayload, observaciones })
                 });
                 if (res.ok) {
+                    setRevisitas(prev =>
+                        prev.map(r => (r.id === dpto.id ? { ...r, observaciones } : r))
+                    );
+                    sincronizarCacheTerritorios(dpto.id, { observaciones });
                     Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Guardado', showConfirmButton: false, timer: 2000 });
-                    fetchData();
+                } else {
+                    Swal.fire('Error', 'No se pudo guardar', 'error');
                 }
             } catch (e) {
                 Swal.fire('Error', 'No se pudo guardar', 'error');
@@ -86,18 +112,21 @@ const MisRevisitas = () => {
             confirmButtonText: 'Sí, quitar',
             cancelButtonText: 'Cancelar'
         });
-        
+
         if (confirm.isConfirmed) {
+            const { direccionEdificio, ...dptoPayload } = dpto;
             try {
                 const res = await fetchConCsrf(`${api}/departamentos/editar/${dpto.id}`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
-                    credentials: 'include',
-                    body: JSON.stringify({...dpto, estado: 'Atendió', observaciones: ''})
+                    body: JSON.stringify({ ...dptoPayload, estado: 'Atendió', observaciones: '' })
                 });
                 if (res.ok) {
+                    setRevisitas(prev => prev.filter(r => r.id !== dpto.id));
+                    sincronizarCacheTerritorios(dpto.id, { estado: 'Atendió', observaciones: '' });
                     Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Actualizado', showConfirmButton: false, timer: 2000 });
-                    fetchData();
+                } else {
+                    Swal.fire('Error', 'No se pudo actualizar', 'error');
                 }
             } catch (e) {
                 Swal.fire('Error', 'No se pudo actualizar', 'error');
@@ -127,7 +156,7 @@ const MisRevisitas = () => {
                 <div className="alert alert-light text-center border py-5 text-muted shadow-sm rounded-4">
                     <i className="bi bi-journal-x fs-1 d-block mb-3 opacity-50"></i>
                     No tienes revisitas anotadas actualmente.
-                    <br/><small>Cuando estés predicando, marca un timbre como "Revisita" para que aparezca aquí.</small>
+                    <br /><small>Cuando estés predicando, marca un timbre como "Revisita" para que aparezca aquí.</small>
                 </div>
             ) : (
                 <div className="row g-3">
