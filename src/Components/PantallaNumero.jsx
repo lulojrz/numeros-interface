@@ -42,6 +42,7 @@ const PantallaNumero = ({ objeto }) => {
             ...objeto,
             ultimaFecha: getLocalIsoDate(),
             tocar: false,
+            contesta: false,
             ultUsuario: usuarioActual ? { usuario: usuarioActual } : null
         }
         actualizarNumero(objetoActualizado)
