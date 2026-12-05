@@ -203,26 +203,7 @@ const GestionEdificios = () => {
         }
     };
 
-    const borrarTerritorio = async (id) => {
-        const result = await Swal.fire({
-            title: '¿Borrar Territorio?',
-            text: "Se borrarán también todas sus manzanas y edificios.",
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonColor: '#dc3545',
-            confirmButtonText: 'Sí, borrar'
-        });
-        if (result.isConfirmed) {
-            try {
-                const res = await fetchConCsrf(`${api}/territorios/borrar/${id}`, { method: 'DELETE' });
-                if (res.ok) {
-                    Toast.fire({ icon: 'success', title: 'Territorio borrado' });
-                    setTerritorioSeleccionado(null);
-                    fetchData();
-                }
-            } catch (e) { }
-        }
-    };
+   
 
     const agregarManzana = async (territorioId) => {
         const { value: formValues } = await Swal.fire({
@@ -645,9 +626,7 @@ const GestionEdificios = () => {
                                                     </div>
                                                 )}
                                             </div>
-                                            <button className="btn btn-outline-danger btn-sm rounded-pill px-3" onClick={() => borrarTerritorio(currentTerritorioFull.id)}>
-                                                <i className="bi bi-trash3 me-1"></i> Eliminar Territorio
-                                            </button>
+                                          
                                         </div>
 
                                         {/* Controles de Asignación y Mapa */}
