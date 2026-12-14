@@ -9,7 +9,7 @@ export const AuthContext = createContext()
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState('')
     const [password, setPassword] = useState('')
-    const { setIsAuth } = useContext(NumerosContext)
+    const { setIsAuth, setCurrentUser } = useContext(NumerosContext)
     const navigate = useNavigate()
     const [isLoading, setIsLoading] = useState(false)
     const [errors, setErrors] = useState({})
@@ -64,31 +64,37 @@ export const AuthProvider = ({ children }) => {
                 return;
             }
 
-            const responseData = await res.json();
-
-            if (responseData && responseData.usuario && responseData.token) {
-                setErrors({});
-                setIsAuth(true);
-                localStorage.setItem('token', responseData.token);
-                localStorage.setItem('isAuth', 'true');
-                localStorage.setItem('usuario', responseData.usuario);
-                if (responseData.id) {
-                    localStorage.setItem('usuarioId', responseData.id);
-                }
-
-                localStorage.setItem('privilegio', responseData.privilegio || '');
-                localStorage.setItem('asignacion', responseData.asignacion || '');
-                if (responseData.habilitacionPublica !== undefined) {
-                    localStorage.setItem('habilitacionPublica', responseData.habilitacionPublica);
-                }
-
-                // Iniciar animación de puerta
-                setIsDoorOpening(true);
-                setTimeout(() => {
-                    setIsDoorOpening(false);
-                    navigate('/');
-                }, 2500);
+            const sesion = await fetch(`${apiUrl}/usuarios/me`, { credentials: 'include' });
+            if (!sesion.ok) {
+                throw new Error(`No se pudo verificar la sesión (HTTP ${sesion.status}).`);
             }
+            const usuarioActual = await sesion.json();
+            if (!usuarioActual?.usuario) {
+                throw new Error('El backend no devolvió un usuario válido para la sesión.');
+            }
+
+            setErrors({});
+            setIsAuth(true);
+            setCurrentUser(usuarioActual);
+            localStorage.setItem('isAuth', 'true');
+            localStorage.setItem('usuario', usuarioActual.usuario);
+            localStorage.setItem('usuarioId', usuarioActual.id ?? '');
+            localStorage.setItem('privilegio', usuarioActual.privilegio || '');
+            localStorage.setItem('asignacion', usuarioActual.asignacion || '');
+            localStorage.setItem(
+                'habilitacionPublica',
+                String(usuarioActual.habilitacionPublica === true || usuarioActual.habilitacionPublica === 'true' || usuarioActual.habilitacionPublica === 1 || usuarioActual.habilitacionPublica === '1')
+            );
+            localStorage.setItem(
+                'conductor',
+                String(usuarioActual.conductor === true || usuarioActual.conductor === 'true' || usuarioActual.conductor === 1 || usuarioActual.conductor === '1')
+            );
+
+            setIsDoorOpening(true);
+            setTimeout(() => {
+                setIsDoorOpening(false);
+                navigate('/');
+            }, 2500);
 
         } catch (err) {
             console.error("Error crítico en el login:", err);

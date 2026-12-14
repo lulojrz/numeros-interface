@@ -4,6 +4,7 @@ import Swal from 'sweetalert2';
 import { fetchConCsrf } from '../utils/csrf';
 import { esSoporte } from '../utils/permisos';
 import { traerTodosLosUsuarios } from '../utils/usuarios';
+import { NumerosContext } from '../context/NumerosContext';
 
 const estaHabilitado = (valor) => valor === true || valor === 'true' || valor === 1 || valor === '1';
 
@@ -49,9 +50,11 @@ const asignacionesDisponibles = [
 const gruposDisponibles = ['Grupo 1', 'Grupo 2', 'Grupo 3', 'Grupo 4', 'Grupo 5'];
 
 const AdminUsuarios = () => {
+    const { currentUser, setCurrentUser } = useContext(NumerosContext);
   
     const [usuarios, setUsuarios] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [errorCarga, setErrorCarga] = useState('');
     const [clickAgregar, setClickAgregar] = useState(false);
     const [usuarioEditando, setUsuarioEditando] = useState(null);
     const [filtroGrupo, setFiltroGrupo] = useState('todos');
@@ -66,9 +69,9 @@ const AdminUsuarios = () => {
 
     const api = import.meta.env.VITE_API_URL;
 
-    const loggedInUsername = localStorage.getItem('usuario');
-    const puedeGestionarUsuarios = localStorage.getItem('privilegio') === 'ROLE_ANC' ||
-        esSoporte(localStorage.getItem('asignacion'));
+    const loggedInUsername = currentUser?.usuario || '';
+    const puedeGestionarUsuarios = currentUser?.privilegio === 'ROLE_ANC' ||
+        esSoporte(currentUser?.asignacion);
 
     const Toast = Swal.mixin({
         toast: true,
@@ -84,22 +87,32 @@ const AdminUsuarios = () => {
 
     const cargarUsuarios = useCallback(async () => {
         setLoading(true);
+        setErrorCarga('');
         try {
-            const data = await traerTodosLosUsuarios(api);
-            setUsuarios(data);
-
-            const loggedUser = data.find(u => u.usuario === loggedInUsername);
-            if (loggedUser && !puedeGestionarUsuarios) {
+            if (!puedeGestionarUsuarios) {
+                const response = await fetch(`${api}/usuarios/me`, { credentials: 'include' });
+                if (!response.ok) {
+                    throw new Error(`No se pudo cargar el perfil (HTTP ${response.status}).`);
+                }
+                const loggedUser = await response.json();
+                if (!loggedUser?.usuario) {
+                    throw new Error('El backend no devolvió un perfil válido.');
+                }
+                setUsuarios([loggedUser]);
                 setUsuarioEditando(loggedUser);
                 setFormData(crearFormularioUsuario(loggedUser));
+                return;
             }
+
+            const data = await traerTodosLosUsuarios(api);
+            setUsuarios(data);
         } catch (error) {
             console.error('Error al cargar usuarios', error);
-            Swal.fire({ icon: 'error', title: 'Error al cargar usuarios', text: error.message });
+            setErrorCarga(error.message || 'No se pudieron cargar los usuarios.');
         } finally {
             setLoading(false);
         }
-    }, [api, loggedInUsername, puedeGestionarUsuarios]);
+    }, [api, puedeGestionarUsuarios]);
 
     useEffect(() => {
         cargarUsuarios();
@@ -180,6 +193,14 @@ const AdminUsuarios = () => {
             if (response.ok) {
                 if (usuarioEditando.usuario === loggedInUsername && formData.usuario !== loggedInUsername) {
                     localStorage.setItem('usuario', formData.usuario);
+                }
+                if (usuarioEditando.usuario === loggedInUsername) {
+                    setCurrentUser(previous => ({ ...previous, ...formData }));
+                    localStorage.setItem('usuario', formData.usuario);
+                    localStorage.setItem('privilegio', formData.privilegio || '');
+                    localStorage.setItem('asignacion', formData.asignacion || '');
+                    localStorage.setItem('habilitacionPublica', String(formData.habilitacionPublica));
+                    localStorage.setItem('conductor', String(formData.conductor));
                 }
                 Toast.fire({
                     icon: 'success',
@@ -333,7 +354,14 @@ const AdminUsuarios = () => {
                 {puedeGestionarUsuarios && <hr />}
 
                 {loading ? (
-                    <div className="text-center">Cargando...</div>
+                    <div className="text-center py-4" role="status">Cargando datos...</div>
+                ) : errorCarga ? (
+                    <div className="alert alert-danger" role="alert">
+                        <p className="mb-2">{errorCarga}</p>
+                        <button type="button" className="btn btn-outline-danger btn-sm" onClick={cargarUsuarios}>
+                            Reintentar
+                        </button>
+                    </div>
                 ) : (
                     <>
                         {(!clickAgregar && !usuarioEditando && puedeGestionarUsuarios) && (
@@ -347,14 +375,16 @@ const AdminUsuarios = () => {
                                             <input
                                                 type="search"
                                                 className="form-control form-control-sm"
+                                                aria-label="Buscar usuarios por nombre o nombre de usuario"
                                                 placeholder="Buscar por nombre o usuario..."
                                                 value={busquedaUsuario}
                                                 onChange={(e) => setBusquedaUsuario(e.target.value)}
                                             />
                                         </div>
                                         <div className="w-100 w-sm-auto mt-2 mt-sm-0">
-                                            <label className="me-2 fw-semibold text-muted small d-block d-sm-inline">Inventario:</label>
+                                            <label htmlFor="filtroInventario" className="me-2 fw-semibold text-muted small d-block d-sm-inline">Inventario:</label>
                                             <select
+                                                id="filtroInventario"
                                                 className="form-select form-select-sm w-100 w-sm-auto d-inline-block"
                                                 value={filtroInventario}
                                                 onChange={(e) => setFiltroInventario(e.target.value)}
@@ -365,8 +395,9 @@ const AdminUsuarios = () => {
                                             </select>
                                         </div>
                                         <div className="w-100 w-sm-auto mt-2 mt-sm-0">
-                                            <label className="me-2 fw-semibold text-muted small d-block d-sm-inline">Grupo:</label>
+                                            <label htmlFor="filtroGrupo" className="me-2 fw-semibold text-muted small d-block d-sm-inline">Grupo:</label>
                                             <select
+                                                id="filtroGrupo"
                                                 className="form-select form-select-sm w-100 w-sm-auto d-inline-block"
                                                 value={filtroGrupo}
                                                 onChange={e => setFiltroGrupo(e.target.value)}
@@ -377,8 +408,9 @@ const AdminUsuarios = () => {
                                             </select>
                                         </div>
                                         <div className="w-100 w-sm-auto mt-2 mt-sm-0">
-                                            <label className="me-2 fw-semibold text-muted small d-block d-sm-inline">Privilegio:</label>
+                                            <label htmlFor="filtroPrivilegio" className="me-2 fw-semibold text-muted small d-block d-sm-inline">Privilegio:</label>
                                             <select
+                                                id="filtroPrivilegio"
                                                 className="form-select form-select-sm w-100 w-sm-auto d-inline-block"
                                                 value={filtroPrivilegio}
                                                 onChange={e => setFiltroPrivilegio(e.target.value)}
@@ -533,7 +565,7 @@ const AdminUsuarios = () => {
                                                 </button>
                                             </li>
                                             <li className="page-item active">
-                                                <span className="page-link">{paginaActualUsuarios} / {totalPaginasUsuarios}</span>
+                                                <span className="page-link" aria-current="page">{paginaActualUsuarios} / {totalPaginasUsuarios}</span>
                                             </li>
                                             <li className={`page-item ${paginaActualUsuarios === totalPaginasUsuarios ? 'disabled' : ''}`}>
                                                 <button
@@ -555,8 +587,9 @@ const AdminUsuarios = () => {
                                 <h4 className="mb-3">{usuarioEditando ? (puedeGestionarUsuarios ? 'Editar Usuario' : 'Editar Mi Perfil') : 'Nuevo Usuario'}</h4>
                                 <div className="row g-3">
                                     <div className="col-12 col-md-6">
-                                        <label className="form-label">Nombre</label>
+                                        <label htmlFor="usuarioNombre" className="form-label">Nombre</label>
                                         <input
+                                            id="usuarioNombre"
                                             type="text"
                                             className="form-control"
                                             name="nombre"
@@ -566,8 +599,9 @@ const AdminUsuarios = () => {
                                         />
                                     </div>
                                     <div className="col-12 col-md-6">
-                                        <label className="form-label">Apellido</label>
+                                        <label htmlFor="usuarioApellido" className="form-label">Apellido</label>
                                         <input
+                                            id="usuarioApellido"
                                             type="text"
                                             className="form-control"
                                             name="apellido"
@@ -577,8 +611,9 @@ const AdminUsuarios = () => {
                                         />
                                     </div>
                                     <div className="col-12 col-md-6">
-                                        <label className="form-label">Usuario</label>
+                                        <label htmlFor="usuarioNombreUsuario" className="form-label">Usuario</label>
                                         <input
+                                            id="usuarioNombreUsuario"
                                             type="text"
                                             className="form-control"
                                             name="usuario"
@@ -588,8 +623,9 @@ const AdminUsuarios = () => {
                                         />
                                     </div>
                                     <div className="col-12 col-md-6">
-                                        <label className="form-label">Teléfono</label>
+                                        <label htmlFor="usuarioTelefono" className="form-label">Teléfono</label>
                                         <input
+                                            id="usuarioTelefono"
                                             type="text"
                                             className="form-control"
                                             name="telefono"
@@ -601,8 +637,9 @@ const AdminUsuarios = () => {
                                     </div>
                                     {!usuarioEditando && (
                                         <div className="col-12 col-md-6">
-                                            <label className="form-label">Contraseña inicial</label>
+                                            <label htmlFor="usuarioContrasena" className="form-label">Contraseña inicial</label>
                                             <input
+                                                id="usuarioContrasena"
                                                 type="password"
                                                 className="form-control"
                                                 name="contrasena"
@@ -615,8 +652,9 @@ const AdminUsuarios = () => {
                                         </div>
                                     )}
                                     <div className="col-12 col-md-6">
-                                        <label className="form-label">Privilegio</label>
+                                        <label htmlFor="usuarioPrivilegio" className="form-label">Privilegio</label>
                                         <select
+                                            id="usuarioPrivilegio"
                                             className="form-select"
                                             name="privilegio"
                                             value={formData.privilegio}
@@ -631,8 +669,9 @@ const AdminUsuarios = () => {
                                         </select>
                                     </div>
                                     <div className="col-12 col-md-6">
-                                        <label className="form-label">Asignación</label>
+                                        <label htmlFor="usuarioAsignacion" className="form-label">Asignación</label>
                                         <select
+                                            id="usuarioAsignacion"
                                             className="form-select"
                                             name="asignacion"
                                             value={formData.asignacion}
@@ -649,8 +688,9 @@ const AdminUsuarios = () => {
                                         </select>
                                     </div>
                                     <div className="col-12 col-md-6">
-                                        <label className="form-label">Grupo de Servicio</label>
+                                        <label htmlFor="usuarioGrupo" className="form-label">Grupo de Servicio</label>
                                         <select
+                                            id="usuarioGrupo"
                                             className="form-select"
                                             name="grupo"
                                             value={formData.grupo}

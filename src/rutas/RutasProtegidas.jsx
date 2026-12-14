@@ -1,17 +1,20 @@
-import React from 'react'
+import React, { useContext } from 'react'
 import { Navigate } from 'react-router'
 import Swal from 'sweetalert2'
 import { normalizarAsignacion } from '../utils/permisos'
+import { NumerosContext } from '../context/NumerosContext'
 
 const RutasProtegidas = ({isAuthenticated, rolesPermitidos, asignacionesPermitidas, children}) => {
+  const { currentUser } = useContext(NumerosContext);
+
   if(!isAuthenticated){
     return <Navigate to='/login' replace/>
   }
 
   if ((rolesPermitidos && rolesPermitidos.length > 0) ||
       (asignacionesPermitidas && asignacionesPermitidas.length > 0)) {
-    const userRole = localStorage.getItem('privilegio');
-    const userAssignment = normalizarAsignacion(localStorage.getItem('asignacion'));
+    const userRole = currentUser?.privilegio;
+    const userAssignment = normalizarAsignacion(currentUser?.asignacion);
     const hasAllowedRole = rolesPermitidos?.includes(userRole) || false;
     const hasAllowedAssignment = asignacionesPermitidas?.some(
       assignment => normalizarAsignacion(assignment) === userAssignment

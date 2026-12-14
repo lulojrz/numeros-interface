@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useContext, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useContext, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { NumerosContext } from '../context/NumerosContext';
 
@@ -18,33 +18,38 @@ const BuscadorGlobal = () => {
         cerrarBuscador,
         territorios,
         cargarTerritorios,
-        loadingTerritorios,
-        numeros
+        loadingTerritorios
     } = useContext(NumerosContext);
 
     const [query, setQuery] = useState('');
     const [filtroTipo, setFiltroTipo] = useState('todos'); // 'todos', 'edificios', 'territorios', 'telefonos'
     const [selectedIndex, setSelectedIndex] = useState(0);
+    const [errorTerritorios, setErrorTerritorios] = useState('');
 
     const inputRef = useRef(null);
     const resultsContainerRef = useRef(null);
     const navigate = useNavigate();
 
+    const cerrarBuscadorConReset = useCallback(() => {
+        setQuery('');
+        setFiltroTipo('todos');
+        setSelectedIndex(0);
+        cerrarBuscador();
+    }, [cerrarBuscador]);
+
     // Cargar territorios al abrir si no están cargados
     useEffect(() => {
-        if (isSearchOpen) {
-            if (!territorios || territorios.length === 0) {
-                cargarTerritorios();
-            }
-            setTimeout(() => {
-                inputRef.current?.focus();
-            }, 100);
-            setSelectedIndex(0);
-        } else {
-            setQuery('');
-            setFiltroTipo('todos');
+        if (!isSearchOpen) return undefined;
+        if (!territorios || territorios.length === 0) {
+            cargarTerritorios()
+                .then(() => setErrorTerritorios(''))
+                .catch(error => {
+                    setErrorTerritorios(error.message || 'No se pudieron cargar los territorios.');
+                });
         }
-    }, [isSearchOpen]);
+        const focusTimeout = setTimeout(() => inputRef.current?.focus(), 100);
+        return () => clearTimeout(focusTimeout);
+    }, [isSearchOpen, territorios, cargarTerritorios]);
 
     // Resultados calculados con memoización
     const resultados = useMemo(() => {
@@ -73,7 +78,7 @@ const BuscadorGlobal = () => {
                     detalles: `${t.manzanas?.length || 0} manzanas • Última visita: ${t.ultimaFechaTrabajada ? new Date(t.ultimaFechaTrabajada).toLocaleDateString() : 'Sin registro'}`,
                     territorio: t,
                     accion: () => {
-                        cerrarBuscador();
+                        cerrarBuscadorConReset();
                         navigate('/edificios', { state: { territorioId: t.id, t: Date.now() } });
                     }
                 });
@@ -97,7 +102,7 @@ const BuscadorGlobal = () => {
                             manzana: m,
                             edificio: e,
                             accion: () => {
-                                cerrarBuscador();
+                                cerrarBuscadorConReset();
                                 navigate('/edificios', {
                                     state: {
                                         territorioId: t.id,
@@ -121,7 +126,7 @@ const BuscadorGlobal = () => {
             territorios: resTerritorios,
             telefonos: resTelefonos
         };
-    }, [query, territorios, numeros]);
+    }, [query, territorios, cerrarBuscadorConReset, navigate]);
 
     // Filtrar según el tab seleccionado
     const listaFiltrada = useMemo(() => {
@@ -130,27 +135,24 @@ const BuscadorGlobal = () => {
         return resultados[filtroTipo] || [];
     }, [query, filtroTipo, resultados]);
 
-    // Resetear selectedIndex al cambiar búsqueda o filtro
-    useEffect(() => {
-        setSelectedIndex(0);
-    }, [query, filtroTipo]);
+    const selectedIndexActual = Math.min(selectedIndex, Math.max(0, listaFiltrada.length - 1));
 
     // Manejo del teclado (Flechas, Enter, Esc)
     const handleKeyDown = (e) => {
         if (e.key === 'ArrowDown') {
             e.preventDefault();
-            setSelectedIndex(prev => Math.min(prev + 1, Math.max(0, listaFiltrada.length - 1)));
+            setSelectedIndex(Math.min(selectedIndexActual + 1, Math.max(0, listaFiltrada.length - 1)));
         } else if (e.key === 'ArrowUp') {
             e.preventDefault();
-            setSelectedIndex(prev => Math.max(prev - 1, 0));
+            setSelectedIndex(Math.max(selectedIndexActual - 1, 0));
         } else if (e.key === 'Enter') {
             e.preventDefault();
-            if (listaFiltrada[selectedIndex]) {
-                listaFiltrada[selectedIndex].accion();
+            if (listaFiltrada[selectedIndexActual]) {
+                listaFiltrada[selectedIndexActual].accion();
             }
         } else if (e.key === 'Escape') {
             e.preventDefault();
-            cerrarBuscador();
+            cerrarBuscadorConReset();
         }
     };
 
@@ -166,7 +168,7 @@ const BuscadorGlobal = () => {
                 zIndex: 1060
             }}
             onClick={(e) => {
-                if (e.target === e.currentTarget) cerrarBuscador();
+                if (e.target === e.currentTarget) cerrarBuscadorConReset();
             }}
         >
             <div className="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
@@ -182,14 +184,17 @@ const BuscadorGlobal = () => {
                                 className="form-control form-control-lg border-0 shadow-none bg-transparent fs-5"
                                 placeholder="Buscar edificio (ej: Amenábar 2150), territorio o teléfono..."
                                 value={query}
-                                onChange={(e) => setQuery(e.target.value)}
+                                onChange={(e) => {
+                                    setQuery(e.target.value);
+                                    setSelectedIndex(0);
+                                }}
                                 onKeyDown={handleKeyDown}
                                 autoFocus
                             />
                             {query && (
                                 <button
                                     className="btn btn-sm btn-light rounded-circle text-muted"
-                                    onClick={() => { setQuery(''); inputRef.current?.focus(); }}
+                                    onClick={() => { setQuery(''); setSelectedIndex(0); inputRef.current?.focus(); }}
                                     title="Borrar búsqueda"
                                 >
                                     <i className="bi bi-x-lg"></i>
@@ -197,7 +202,7 @@ const BuscadorGlobal = () => {
                             )}
                             <button
                                 className="btn btn-sm btn-outline-secondary rounded-pill px-3 py-1 ms-2"
-                                onClick={cerrarBuscador}
+                                onClick={cerrarBuscadorConReset}
                             >
                                 <span className="d-none d-sm-inline me-1">Esc</span>
                                 <i className="bi bi-x-lg d-sm-none"></i>
@@ -210,26 +215,26 @@ const BuscadorGlobal = () => {
                         <div className="px-3 pt-2 pb-2 border-bottom bg-body-tertiary d-flex gap-2 overflow-auto">
                             <button
                                 className={`btn btn-sm rounded-pill px-3 py-1 fw-semibold ${filtroTipo === 'todos' ? 'btn-primary' : 'btn-outline-secondary border-0 bg-body'}`}
-                                onClick={() => setFiltroTipo('todos')}
+                                onClick={() => { setFiltroTipo('todos'); setSelectedIndex(0); }}
                             >
                                 Todos ({resultados.todos?.length || 0})
                             </button>
                             <button
                                 className={`btn btn-sm rounded-pill px-3 py-1 fw-semibold ${filtroTipo === 'edificios' ? 'btn-primary' : 'btn-outline-secondary border-0 bg-body'}`}
-                                onClick={() => setFiltroTipo('edificios')}
+                                onClick={() => { setFiltroTipo('edificios'); setSelectedIndex(0); }}
                             >
                                 <i className="bi bi-building me-1"></i> Edificios ({resultados.edificios?.length || 0})
                             </button>
                             <button
                                 className={`btn btn-sm rounded-pill px-3 py-1 fw-semibold ${filtroTipo === 'territorios' ? 'btn-primary' : 'btn-outline-secondary border-0 bg-body'}`}
-                                onClick={() => setFiltroTipo('territorios')}
+                                onClick={() => { setFiltroTipo('territorios'); setSelectedIndex(0); }}
                             >
                                 <i className="bi bi-map me-1"></i> Territorios ({resultados.territorios?.length || 0})
                             </button>
                             {resultados.telefonos?.length > 0 && (
                                 <button
                                     className={`btn btn-sm rounded-pill px-3 py-1 fw-semibold ${filtroTipo === 'telefonos' ? 'btn-primary' : 'btn-outline-secondary border-0 bg-body'}`}
-                                    onClick={() => setFiltroTipo('telefonos')}
+                                    onClick={() => { setFiltroTipo('telefonos'); setSelectedIndex(0); }}
                                 >
                                     <i className="bi bi-telephone me-1"></i> Teléfonos ({resultados.telefonos?.length || 0})
                                 </button>
@@ -252,7 +257,25 @@ const BuscadorGlobal = () => {
                             </div>
                         )}
 
-                        {!loadingTerritorios && query.trim().length === 0 && (
+                        {!loadingTerritorios && errorTerritorios && (
+                            <div className="alert alert-danger m-3" role="alert">
+                                <p className="mb-2">{errorTerritorios}</p>
+                                <button
+                                    type="button"
+                                    className="btn btn-outline-danger btn-sm"
+                                    onClick={() => {
+                                        setErrorTerritorios('');
+                                        cargarTerritorios().catch(error => {
+                                            setErrorTerritorios(error.message || 'No se pudieron cargar los territorios.');
+                                        });
+                                    }}
+                                >
+                                    Reintentar
+                                </button>
+                            </div>
+                        )}
+
+                        {!loadingTerritorios && !errorTerritorios && query.trim().length === 0 && (
                             <div className="p-4 text-center">
                                 <div className="bg-primary bg-opacity-10 text-primary rounded-circle d-inline-flex p-3 mb-3">
                                     <i className="bi bi-compass fs-2"></i>
@@ -273,7 +296,7 @@ const BuscadorGlobal = () => {
                                                     key={t.id}
                                                     className="btn btn-sm btn-outline-secondary rounded-pill px-3"
                                                     onClick={() => {
-                                                        cerrarBuscador();
+                                                        cerrarBuscadorConReset();
                                                         navigate('/edificios', { state: { territorioId: t.id, t: Date.now() } });
                                                     }}
                                                 >
@@ -286,7 +309,7 @@ const BuscadorGlobal = () => {
                             </div>
                         )}
 
-                        {!loadingTerritorios && query.trim().length > 0 && listaFiltrada.length === 0 && (
+                        {!loadingTerritorios && !errorTerritorios && query.trim().length > 0 && listaFiltrada.length === 0 && (
                             <div className="p-5 text-center text-body-secondary">
                                 <i className="bi bi-search fs-1 d-block mb-3 opacity-50"></i>
                                 <h6 className="fw-bold text-body">No se encontraron resultados</h6>
@@ -296,10 +319,10 @@ const BuscadorGlobal = () => {
                             </div>
                         )}
 
-                        {!loadingTerritorios && query.trim().length > 0 && listaFiltrada.length > 0 && (
+                        {!loadingTerritorios && !errorTerritorios && query.trim().length > 0 && listaFiltrada.length > 0 && (
                             <div className="list-group list-group-flush rounded-3">
                                 {listaFiltrada.map((item, index) => {
-                                    const isSelected = index === selectedIndex;
+                                    const isSelected = index === selectedIndexActual;
                                     let badgeColor = 'bg-primary';
                                     let badgeIcon = 'bi-building';
                                     let badgeLabel = 'Edificio';

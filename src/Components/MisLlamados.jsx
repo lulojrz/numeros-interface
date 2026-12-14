@@ -6,7 +6,9 @@ const TAMANO_PAGINA = 20;
 const MisLlamados = () => {
     const [misLlamados, setMisLlamados] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [errorCarga, setErrorCarga] = useState('');
     const [pagina, setPagina] = useState(0);
+    const [intentoCarga, setIntentoCarga] = useState(0);
     const [totalPaginas, setTotalPaginas] = useState(0);
     const [totalElementos, setTotalElementos] = useState(0);
 
@@ -22,19 +24,27 @@ const MisLlamados = () => {
 
         const cargarMisLlamados = async () => {
             setLoading(true);
+            setErrorCarga('');
             try {
                 const res = await fetch(
                     `${api}/api/numeros/mis-llamados?usuario=${encodeURIComponent(loggedInUsername)}&page=${pagina}&size=${TAMANO_PAGINA}`
                 );
-                if (activo && res.ok) {
-                    const data = await res.json();
-                    const lista = Array.isArray(data) ? data : (data.content || []);
-                    setMisLlamados(lista);
-                    setTotalPaginas(data.totalPages ?? (lista.length > 0 ? 1 : 0));
-                    setTotalElementos(data.totalElements ?? lista.length);
+                if (!res.ok) {
+                    throw new Error(res.status === 403
+                        ? 'No tienes permiso para consultar tus llamados.'
+                        : `No se pudieron cargar tus llamados (HTTP ${res.status}).`);
                 }
+
+                const data = await res.json();
+                const lista = Array.isArray(data) ? data : data?.content;
+                if (!Array.isArray(lista)) throw new Error('El backend devolvió una lista de llamados inválida.');
+                if (!activo) return;
+                setMisLlamados(lista);
+                setTotalPaginas(data.totalPages ?? (lista.length > 0 ? 1 : 0));
+                setTotalElementos(data.totalElements ?? lista.length);
             } catch (e) {
                 console.error('Error al cargar mis llamados:', e);
+                if (activo) setErrorCarga(e.message || 'No se pudieron cargar tus llamados.');
             } finally {
                 if (activo) setLoading(false);
             }
@@ -44,7 +54,7 @@ const MisLlamados = () => {
         return () => {
             activo = false;
         };
-    }, [api, loggedInUsername, pagina]);
+    }, [api, loggedInUsername, pagina, intentoCarga]);
 
     const formatearFecha = (ultimaFecha) => {
         if (!ultimaFecha) return 'No registrado';
@@ -63,6 +73,16 @@ const MisLlamados = () => {
 };
 
     if (loading) return <Loading />;
+    if (errorCarga) {
+        return (
+            <div className="alert alert-danger mt-4" role="alert">
+                <p className="mb-2">{errorCarga}</p>
+                <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => setIntentoCarga(attempt => attempt + 1)}>
+                    Reintentar
+                </button>
+            </div>
+        );
+    }
 
     return (
         <div className="mt-4">

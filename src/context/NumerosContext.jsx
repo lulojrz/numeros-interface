@@ -18,6 +18,7 @@ export const NumerosProvider = ({ children }) => {
     const [error, setError] = useState(false)
     const [loading, setLoading] = useState(false)
     const [isAuthenticated, setIsAuth] = useState(false)
+    const [currentUser, setCurrentUser] = useState(null)
     const [authReady, setAuthReady] = useState(false)
     const [authCheckError, setAuthCheckError] = useState(null)
     const [sessionCheckAttempt, setSessionCheckAttempt] = useState(0)
@@ -40,6 +41,9 @@ export const NumerosProvider = ({ children }) => {
     // Territorios en caché global
     const [territorios, setTerritorios] = useState([]);
     const [loadingTerritorios, setLoadingTerritorios] = useState(false);
+    const territoriosRef = useRef([]);
+    const territoriosCargadosRef = useRef(false);
+    const cargaTerritoriosRef = useRef(null);
 
     useEffect(() => {
         document.documentElement.setAttribute('data-bs-theme', theme);
@@ -65,6 +69,7 @@ export const NumerosProvider = ({ children }) => {
             .forEach(key => localStorage.removeItem(key));
         ultimaVerificacionRef.current = 0;
         setIsAuth(false);
+        setCurrentUser(null);
     }, []);
 
     const reintentarVerificacionSesion = useCallback(() => {
@@ -81,21 +86,11 @@ export const NumerosProvider = ({ children }) => {
                 setAuthReady(false);
             }
             setAuthCheckError(null);
-
-            const token = localStorage.getItem('token');
-            if (localStorage.getItem('isAuth') !== 'true' || !token) {
-                if (active) {
-                    limpiarSesionLocal();
-                    setAuthReady(true);
-                }
-                return;
-            }
+            localStorage.removeItem('token');
 
             try {
                 const response = await fetch(`${api}/usuarios/me`, {
-                    headers: {
-                        'Authorization': `Bearer ${token}`
-                    }
+                    credentials: 'include'
                 });
                 if (response.status === 401 || response.status === 403) {
                     if (active) {
@@ -127,6 +122,7 @@ export const NumerosProvider = ({ children }) => {
                         String(usuarioActual.conductor === true || usuarioActual.conductor === 'true' || usuarioActual.conductor === 1 || usuarioActual.conductor === '1')
                     );
                     setIsAuth(true);
+                    setCurrentUser(usuarioActual);
                     setAuthReady(true);
                 }
             } catch (verificationError) {
@@ -161,25 +157,39 @@ export const NumerosProvider = ({ children }) => {
         };
     }, [reintentarVerificacionSesion]);
 
-    const cargarTerritorios = async (force = false) => {
-        if (!force && territorios.length > 0) return territorios;
+    useEffect(() => {
+        const handleSessionExpired = () => {
+            limpiarSesionLocal();
+            setAuthReady(true);
+        };
+        window.addEventListener('app:session-expired', handleSessionExpired);
+        return () => window.removeEventListener('app:session-expired', handleSessionExpired);
+    }, [limpiarSesionLocal]);
+
+    const cargarTerritorios = useCallback(async (force = false) => {
+        if (!force && territoriosCargadosRef.current) return territoriosRef.current;
+        if (!force && cargaTerritoriosRef.current) return cargaTerritoriosRef.current;
+
         setLoadingTerritorios(true);
+        const request = traerTodosLosTerritorios(api);
+        cargaTerritoriosRef.current = request;
+
         try {
-            const data = await traerTodosLosTerritorios(api);
+            const data = await request;
+            territoriosRef.current = data;
+            territoriosCargadosRef.current = true;
             setTerritorios(data);
             return data;
-        } catch (e) {
-            console.error("Error al cargar territorios:", e);
-            await Swal.fire({
-                icon: 'error',
-                title: 'No se pudieron cargar los territorios',
-                text: e.message || 'Intenta nuevamente.'
-            });
+        } catch (error) {
+            console.error('Error al cargar territorios:', error);
+            throw error;
         } finally {
+            if (cargaTerritoriosRef.current === request) {
+                cargaTerritoriosRef.current = null;
+            }
             setLoadingTerritorios(false);
         }
-        return [];
-    };
+    }, [api]);
 
     const Toast = Swal.mixin({
         toast: true,
@@ -443,7 +453,7 @@ export const NumerosProvider = ({ children }) => {
         <NumerosContext.Provider value={{
             numero, setNumero, actualizarNumero, numeros, setNumeros, numerosCargados, numerosFiltrados, error, loading,
             paginaNumeros,
-            isAuthenticated, setIsAuth, authReady, authCheckError, reintentarVerificacionSesion,
+            isAuthenticated, setIsAuth, currentUser, setCurrentUser, authReady, authCheckError, reintentarVerificacionSesion,
             limpiarSesionLocal, eliminarNumero, seleccionado, setSeleccionado,
             agregarNumero, cargarProductos, productosFiltrados, busqueda, setBusqueda,
             filtroTerritorio, setFiltroTerritorio, filtroEdificio, setFiltroEdificio,

@@ -8,24 +8,23 @@ import App from './App.jsx'
 
 const originalFetch = window.fetch.bind(window);
 const apiBaseUrl = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+localStorage.removeItem('offline_mutations_queue');
 
 window.fetch = async (input, init = {}) => {
   const url = typeof input === 'string' ? input : input instanceof Request ? input.url : '';
-  const esPeticionBackend = apiBaseUrl && url.startsWith(apiBaseUrl);
+  const esPeticionBackend = apiBaseUrl &&
+    (url === apiBaseUrl || url.startsWith(`${apiBaseUrl}/`));
 
   if (esPeticionBackend) {
-    const token = localStorage.getItem('token');
-    const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
-
-    if (token && !headers.has('Authorization')) {
-      headers.set('Authorization', `Bearer ${token}`);
-    }
-
-    const response = await originalFetch(input, { ...init, headers });
+    const response = await originalFetch(input, {
+      ...init,
+      credentials: init.credentials || 'include'
+    });
 
     if (response.status === 401 && !url.endsWith('/usuarios/login')) {
       ['token', 'isAuth', 'usuario', 'usuarioId', 'privilegio', 'asignacion', 'habilitacionPublica', 'conductor']
         .forEach(key => localStorage.removeItem(key));
+      window.dispatchEvent(new Event('app:session-expired'));
     }
 
     return response;

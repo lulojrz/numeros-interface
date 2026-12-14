@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useContext } from 'react';
 import MisReservas from './MisReservas';
 import Swal from 'sweetalert2';
+import { NumerosContext } from '../context/NumerosContext';
 
 const normalizarTexto = (texto) =>
     String(texto || '')
@@ -19,9 +20,10 @@ const formatearTelefonoWhatsApp = (telefonoRaw) => {
 };
 
 const TerritoriosPersonales = () => {
-    const loggedInUsername = localStorage.getItem('usuario');
-    const asignacion = localStorage.getItem('asignacion');
-    const isAdmin = asignacion=="telefonica" || asignacion =="soporte"|| asignacion == "territorios"||asignacion=="servicio" ;
+    const { currentUser } = useContext(NumerosContext);
+    const loggedInUsername = currentUser?.usuario || '';
+    const asignacion = currentUser?.asignacion;
+    const isAdmin = ['telefonica', 'soporte', 'territorios', 'servicio'].includes(normalizarTexto(asignacion));
 
     const [mostrarMapa, setMostrarMapa] = useState(false);
     const [mostrarModalAyuda, setMostrarModalAyuda] = useState(false);
@@ -30,6 +32,10 @@ const TerritoriosPersonales = () => {
     const [misReservas, setMisReservas] = useState([]);
     const [usuariosConTerritorios, setUsuariosConTerritorios] = useState([]);
     const [loadingReservas, setLoadingReservas] = useState(true);
+    const [errorReservas, setErrorReservas] = useState('');
+    const [errorEncargado, setErrorEncargado] = useState('');
+    const [errorResumen, setErrorResumen] = useState('');
+    const [intentoCarga, setIntentoCarga] = useState(0);
     const [encargado, setEncargado] = useState(null);
 
     // 1. Cargar reservas reales del usuario, resumen admin (si aplica) y encargado
@@ -38,6 +44,9 @@ const TerritoriosPersonales = () => {
 
         const cargarDatos = async () => {
             setLoadingReservas(true);
+            setErrorReservas('');
+            setErrorEncargado('');
+            setErrorResumen('');
             try {
                 const peticiones = [
                     fetch(`${api}/api/numeros/mis-reservas?usuario=${encodeURIComponent(loggedInUsername)}`),
@@ -48,40 +57,63 @@ const TerritoriosPersonales = () => {
                     peticiones.push(fetch(`${api}/api/numeros/resumen-reservas`));
                 }
 
-                const [resMisReservas, resUsuarios, resResumen] = await Promise.all(peticiones);
-
-                if (resMisReservas.ok) {
-                    const reservas = await resMisReservas.json();
-                    setMisReservas(Array.isArray(reservas) ? reservas : []);
+                const resultados = await Promise.allSettled(peticiones);
+                const resultadoReservas = resultados[0];
+                if (resultadoReservas.status === 'rejected') throw resultadoReservas.reason;
+                if (!resultadoReservas.value.ok) {
+                    throw new Error(resultadoReservas.value.status === 403
+                        ? 'No tienes permiso para consultar tus territorios personales.'
+                        : `No se pudieron cargar tus reservas (HTTP ${resultadoReservas.value.status}).`);
                 }
 
-                if (resUsuarios.ok) {
-                    const dataUsuarios = await resUsuarios.json();
-                    if (Array.isArray(dataUsuarios)) {
+                const reservas = await resultadoReservas.value.json();
+                if (!Array.isArray(reservas)) throw new Error('El backend devolvió una lista de reservas inválida.');
+                setMisReservas(reservas);
+
+                const resultadoUsuarios = resultados[1];
+                if (resultadoUsuarios.status === 'fulfilled' && resultadoUsuarios.value.ok) {
+                    const dataUsuarios = await resultadoUsuarios.value.json();
+                    if (!Array.isArray(dataUsuarios)) {
+                        setErrorEncargado('El backend devolvió una lista de usuarios inválida.');
+                    } else {
                         const encargadoEncontrado = dataUsuarios.find(u => {
                             const asig = normalizarTexto(u.asignacion);
-                            return (
-                                asig.includes('telefonica') ||
-                                asig.includes('telefonicos') ||
-                                asig.includes('personales')
-                            );
+                            return asig.includes('telefonica') || asig.includes('telefonicos') || asig.includes('personales');
                         });
                         setEncargado(encargadoEncontrado || null);
                     }
+                } else {
+                    const status = resultadoUsuarios.status === 'fulfilled' ? resultadoUsuarios.value.status : null;
+                    setErrorEncargado(status === 403
+                        ? 'No tienes permiso para consultar los datos del encargado.'
+                        : 'No se pudieron cargar los datos del encargado.');
                 }
 
-                if (isAdmin && resResumen && resResumen.ok) {
-                    const resumen = await resResumen.json();
-                    setUsuariosConTerritorios(resumen.map(r => ({
-                        usuario: r.usuario,
-                        territorios: r.territorios,
-                        fechaAsignacion: r.fechaAsignacion
-                            ? new Date(r.fechaAsignacion).toLocaleDateString()
-                            : 'Sin fecha'
-                    })));
+                if (isAdmin) {
+                    const resultadoResumen = resultados[2];
+                    if (resultadoResumen.status === 'fulfilled' && resultadoResumen.value.ok) {
+                        const resumen = await resultadoResumen.value.json();
+                        if (!Array.isArray(resumen)) {
+                            setErrorResumen('El backend devolvió un resumen de reservas inválido.');
+                        } else {
+                            setUsuariosConTerritorios(resumen.map(r => ({
+                                usuario: r.usuario,
+                                territorios: r.territorios,
+                                fechaAsignacion: r.fechaAsignacion
+                                    ? new Date(r.fechaAsignacion).toLocaleDateString()
+                                    : 'Sin fecha'
+                            })));
+                        }
+                    } else {
+                        const status = resultadoResumen.status === 'fulfilled' ? resultadoResumen.value.status : null;
+                        setErrorResumen(status === 403
+                            ? 'No tienes permiso para consultar el resumen de territorios asignados.'
+                            : 'No se pudo cargar el resumen de territorios asignados.');
+                    }
                 }
             } catch (e) {
                 console.error("Error al cargar datos de territorios personales:", e);
+                setErrorReservas(e.message || 'No se pudieron cargar tus territorios personales.');
             } finally {
                 setLoadingReservas(false);
             }
@@ -92,7 +124,7 @@ const TerritoriosPersonales = () => {
         } else {
             setLoadingReservas(false);
         }
-    }, [loggedInUsername, isAdmin]);
+    }, [loggedInUsername, isAdmin, intentoCarga]);
 
     // 2. Cálculos de progreso y vencimiento sobre misReservas reales
     const tieneReservas = misReservas.length > 0;
@@ -171,6 +203,16 @@ const TerritoriosPersonales = () => {
             </div>
         );
     }
+    if (errorReservas) {
+        return (
+            <div className="alert alert-danger mt-4" role="alert">
+                <p className="mb-2">{errorReservas}</p>
+                <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => setIntentoCarga(attempt => attempt + 1)}>
+                    Reintentar
+                </button>
+            </div>
+        );
+    }
 
     return (
         <div className="card shadow-sm p-4 border-0" style={{ borderRadius: '1rem' }}>
@@ -222,7 +264,11 @@ const TerritoriosPersonales = () => {
                             </div>
                         </div>
                     )}
-                    <MisReservas hideEmpty={false} />
+                    <MisReservas
+                        hideEmpty={false}
+                        reservasExternas={misReservas}
+                        setReservasExternas={setMisReservas}
+                    />
                 </div>
             ) : (
                 <>
@@ -243,8 +289,8 @@ const TerritoriosPersonales = () => {
                         <form onSubmit={enviarMensaje} className="p-3 bg-body border rounded-3 shadow-sm">
                             <label htmlFor="territorio" className="form-label fw-semibold text-body-secondary mb-3">
                                 <i className="bi bi-whatsapp text-success me-2"></i>
-                                {loadingReservas
-                                    ? 'Buscando encargado de telefónica...'
+                                {errorEncargado
+                                    ? 'No se pudo verificar el encargado de telefónica.'
                                     : nombreEncargado
                                         ? <>Solicita tu territorio a <span className="text-body fw-bold">{nombreEncargado}</span>{encargado?.telefono ? ` (${encargado.telefono})` : ''}:</>
                                         : 'No hay un encargado de telefónica asignado actualmente'}
@@ -259,21 +305,23 @@ const TerritoriosPersonales = () => {
                                     type="text"
                                     className="form-control"
                                     placeholder="Ej: Cabildo al 2000, cerca del Parque..."
-                                    disabled={loadingReservas || !telefonoEncargadoWhatsApp}
+                                    disabled={Boolean(errorEncargado) || !telefonoEncargadoWhatsApp}
                                     required
                                 />
                                 <button
                                     className="btn btn-success fw-semibold px-4"
                                     type="submit"
-                                    disabled={loadingReservas || !telefonoEncargadoWhatsApp}
+                                    disabled={Boolean(errorEncargado) || !telefonoEncargadoWhatsApp}
                                 >
                                     Enviar
                                 </button>
                             </div>
                             <div className="form-text text-muted small text-center mt-2">
-                                {telefonoEncargadoWhatsApp
+                                {errorEncargado
+                                    ? errorEncargado
+                                    : telefonoEncargadoWhatsApp
                                     ? `Serás redirigido a WhatsApp para enviar tu solicitud a ${nombreEncargado}.`
-                                    : !loadingReservas && 'Para habilitar el envío, un administrador debe asignar "Telefónica" y cargar un teléfono en el usuario encargado.'}
+                                    : 'Para habilitar el envío, un administrador debe asignar "Telefónica" y cargar un teléfono en el usuario encargado.'}
                             </div>
                         </form>
                     </div>
@@ -416,7 +464,9 @@ const TerritoriosPersonales = () => {
                         <i className="bi bi-people-fill me-2"></i>
                         Usuarios con Territorios Asignados
                     </h4>
-                    {usuariosConTerritorios.length === 0 ? (
+                    {errorResumen ? (
+                        <div className="alert alert-danger" role="alert">{errorResumen}</div>
+                    ) : usuariosConTerritorios.length === 0 ? (
                         <div className="alert alert-info shadow-sm border-0" style={{ borderRadius: '0.75rem' }}>
                             <i className="bi bi-info-circle me-2"></i>No hay territorios asignados a ningún usuario actualmente.
                         </div>
