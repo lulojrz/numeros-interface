@@ -2,10 +2,17 @@ import React, { useState, useEffect, useContext } from 'react';
 import { NumerosContext } from '../context/NumerosContext';
 import Loading from './Loading';
 
+const TAMANO_PAGINA = 20;
+
 const PorEliminar = () => {
     const { eliminarNumero } = useContext(NumerosContext);
     const [porEliminar, setPorEliminar] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [pagina, setPagina] = useState(0);
+    const [totalPaginas, setTotalPaginas] = useState(0);
+    const [totalElementos, setTotalElementos] = useState(0);
+    const [recargarTrigger, setRecargarTrigger] = useState(0);
+
     const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
     useEffect(() => {
@@ -14,10 +21,15 @@ const PorEliminar = () => {
         const cargarPorEliminar = async () => {
             setLoading(true);
             try {
-                const res = await fetch(`${api}/api/numeros/por-eliminar`);
+                const res = await fetch(
+                    `${api}/api/numeros/por-eliminar?page=${pagina}&size=${TAMANO_PAGINA}`
+                );
                 if (activo && res.ok) {
                     const data = await res.json();
-                    setPorEliminar(Array.isArray(data) ? data : []);
+                    const lista = Array.isArray(data) ? data : (data.content || []);
+                    setPorEliminar(lista);
+                    setTotalPaginas(data.totalPages ?? (lista.length > 0 ? 1 : 0));
+                    setTotalElementos(data.totalElements ?? lista.length);
                 }
             } catch (e) {
                 console.error('Error al cargar números por eliminar:', e);
@@ -30,11 +42,20 @@ const PorEliminar = () => {
         return () => {
             activo = false;
         };
-    }, [api]);
+    }, [api, pagina, recargarTrigger]);
 
     const handleEliminar = async (id) => {
         await eliminarNumero(id);
-        setPorEliminar(prev => prev.filter(n => n.id !== id));
+        setTotalElementos(prev => Math.max(0, prev - 1));
+        setPorEliminar(prev => {
+            const nuevaLista = prev.filter(n => n.id !== id);
+            if (nuevaLista.length === 0 && pagina > 0) {
+                setPagina(p => p - 1);
+            } else if (nuevaLista.length === 0 && totalElementos > 1) {
+                setRecargarTrigger(t => t + 1);
+            }
+            return nuevaLista;
+        });
     };
 
     if (loading) return <Loading />;
@@ -109,6 +130,31 @@ const PorEliminar = () => {
                             </div>
                         ))}
                     </div>
+
+                    {/* Controles de paginación */}
+                    {totalPaginas > 1 && (
+                        <div className="d-flex justify-content-between align-items-center mt-3 pt-2 border-top">
+                            <button
+                                type="button"
+                                className="btn btn-sm btn-outline-secondary"
+                                disabled={pagina === 0}
+                                onClick={() => setPagina(p => Math.max(0, p - 1))}
+                            >
+                                Anterior
+                            </button>
+                            <span className="small text-muted">
+                                Página {pagina + 1} de {totalPaginas} ({totalElementos} registros)
+                            </span>
+                            <button
+                                type="button"
+                                className="btn btn-sm btn-outline-secondary"
+                                disabled={pagina + 1 >= totalPaginas}
+                                onClick={() => setPagina(p => p + 1)}
+                            >
+                                Siguiente
+                            </button>
+                        </div>
+                    )}
                 </>
             )}
         </div>

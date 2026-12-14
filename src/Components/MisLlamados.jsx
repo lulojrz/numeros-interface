@@ -1,23 +1,37 @@
 import React, { useState, useEffect } from 'react';
 import Loading from './Loading';
 
+const TAMANO_PAGINA = 20;
+
 const MisLlamados = () => {
     const [misLlamados, setMisLlamados] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [pagina, setPagina] = useState(0);
+    const [totalPaginas, setTotalPaginas] = useState(0);
+    const [totalElementos, setTotalElementos] = useState(0);
+
     const loggedInUsername = localStorage.getItem('usuario');
     const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
     useEffect(() => {
-        if (!loggedInUsername) return;
+        if (!loggedInUsername) {
+            setLoading(false);
+            return;
+        }
         let activo = true;
 
         const cargarMisLlamados = async () => {
             setLoading(true);
             try {
-                const res = await fetch(`${api}/api/numeros/mis-llamados?usuario=${encodeURIComponent(loggedInUsername)}`);
+                const res = await fetch(
+                    `${api}/api/numeros/mis-llamados?usuario=${encodeURIComponent(loggedInUsername)}&page=${pagina}&size=${TAMANO_PAGINA}`
+                );
                 if (activo && res.ok) {
                     const data = await res.json();
-                    setMisLlamados(Array.isArray(data) ? data : []);
+                    const lista = Array.isArray(data) ? data : (data.content || []);
+                    setMisLlamados(lista);
+                    setTotalPaginas(data.totalPages ?? (lista.length > 0 ? 1 : 0));
+                    setTotalElementos(data.totalElements ?? lista.length);
                 }
             } catch (e) {
                 console.error('Error al cargar mis llamados:', e);
@@ -30,7 +44,7 @@ const MisLlamados = () => {
         return () => {
             activo = false;
         };
-    }, [api, loggedInUsername]);
+    }, [api, loggedInUsername, pagina]);
 
     const formatearFecha = (ultimaFecha) => {
         if (!ultimaFecha) return 'No registrado';
@@ -101,6 +115,31 @@ const MisLlamados = () => {
                             </div>
                         ))}
                     </div>
+
+                    {/* Controles de paginación */}
+                    {totalPaginas > 1 && (
+                        <div className="d-flex justify-content-between align-items-center mt-3 pt-2 border-top">
+                            <button
+                                type="button"
+                                className="btn btn-sm btn-outline-secondary"
+                                disabled={pagina === 0}
+                                onClick={() => setPagina(p => Math.max(0, p - 1))}
+                            >
+                                Anterior
+                            </button>
+                            <span className="small text-muted">
+                                Página {pagina + 1} de {totalPaginas} ({totalElementos} llamados)
+                            </span>
+                            <button
+                                type="button"
+                                className="btn btn-sm btn-outline-secondary"
+                                disabled={pagina + 1 >= totalPaginas}
+                                onClick={() => setPagina(p => p + 1)}
+                            >
+                                Siguiente
+                            </button>
+                        </div>
+                    )}
                 </>
             )}
         </div>
