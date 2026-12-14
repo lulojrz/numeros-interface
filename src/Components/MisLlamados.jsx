@@ -52,6 +52,15 @@ const MisLlamados = () => {
         const partes = fechaStr.split('-');
         return partes.length === 3 ? `${partes[2]}/${partes[1]}/${partes[0]}` : ultimaFecha;
     };
+    const renderEstadoBadge = (llamado) => {
+    if (llamado.tocar === false) {
+        return <span className="badge bg-danger">No Tocar</span>;
+    }
+    if (llamado.contesta) {
+        return <span className="badge bg-success">Contesta</span>;
+    }
+    return <span className="badge bg-warning text-body">No Contesta</span>;
+};
 
     if (loading) return <Loading />;
 
@@ -80,11 +89,7 @@ const MisLlamados = () => {
                                         <td>{llamado.direccion}</td>
                                         <td>{formatearFecha(llamado.ultimaFecha)}</td>
                                         <td>
-                                            {llamado.contesta ? (
-                                                <span className="badge bg-success">Contesta</span>
-                                            ) : (
-                                                <span className="badge bg-warning text-body">No Contesta</span>
-                                            )}
+                                           {renderEstadoBadge(llamado)}
                                         </td>
                                     </tr>
                                 ))}
@@ -99,11 +104,7 @@ const MisLlamados = () => {
                                 <div className="card-body">
                                     <div className="d-flex justify-content-between align-items-center mb-2">
                                         <h5 className="card-title text-primary fw-bold mb-0">{llamado.numero}</h5>
-                                        {llamado.contesta ? (
-                                            <span className="badge bg-success">Contesta</span>
-                                        ) : (
-                                            <span className="badge bg-warning text-body">No Contesta</span>
-                                        )}
+                                        {renderEstadoBadge(llamado)}
                                     </div>
                                     <p className="card-text mb-1 text-muted small">
                                         <strong>Dirección:</strong> {llamado.direccion}
