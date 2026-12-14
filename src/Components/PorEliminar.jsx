@@ -8,7 +8,6 @@ const PorEliminar = () => {
     const { eliminarNumero } = useContext(NumerosContext);
     const [porEliminar, setPorEliminar] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [errorCarga, setErrorCarga] = useState('');
     const [pagina, setPagina] = useState(0);
     const [totalPaginas, setTotalPaginas] = useState(0);
     const [totalElementos, setTotalElementos] = useState(0);
@@ -21,27 +20,19 @@ const PorEliminar = () => {
 
         const cargarPorEliminar = async () => {
             setLoading(true);
-            setErrorCarga('');
             try {
                 const res = await fetch(
                     `${api}/api/numeros/por-eliminar?page=${pagina}&size=${TAMANO_PAGINA}`
                 );
-                if (!res.ok) {
-                    throw new Error(res.status === 403
-                        ? 'No tienes permiso para consultar los números por eliminar.'
-                        : `No se pudieron cargar los números (HTTP ${res.status}).`);
+                if (activo && res.ok) {
+                    const data = await res.json();
+                    const lista = Array.isArray(data) ? data : (data.content || []);
+                    setPorEliminar(lista);
+                    setTotalPaginas(data.totalPages ?? (lista.length > 0 ? 1 : 0));
+                    setTotalElementos(data.totalElements ?? lista.length);
                 }
-
-                const data = await res.json();
-                const lista = Array.isArray(data) ? data : data?.content;
-                if (!Array.isArray(lista)) throw new Error('El backend devolvió una lista de números inválida.');
-                if (!activo) return;
-                setPorEliminar(lista);
-                setTotalPaginas(data.totalPages ?? (lista.length > 0 ? 1 : 0));
-                setTotalElementos(data.totalElements ?? lista.length);
             } catch (e) {
                 console.error('Error al cargar números por eliminar:', e);
-                if (activo) setErrorCarga(e.message || 'No se pudieron cargar los números.');
             } finally {
                 if (activo) setLoading(false);
             }
@@ -68,16 +59,6 @@ const PorEliminar = () => {
     };
 
     if (loading) return <Loading />;
-    if (errorCarga) {
-        return (
-            <div className="alert alert-danger mt-4" role="alert">
-                <p className="mb-2">{errorCarga}</p>
-                <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => setRecargarTrigger(trigger => trigger + 1)}>
-                    Reintentar
-                </button>
-            </div>
-        );
-    }
 
     return (
         <div className="mt-4">

@@ -23,13 +23,11 @@ const parsearFechaLocal = (fStr) => {
 
 const EstadisticasDashboard = () => {
     const navigate = useNavigate();
-    const { cargarTerritorios } = useContext(NumerosContext);
+    const { territorios: territoriosCache, cargarTerritorios } = useContext(NumerosContext);
 
     const [turnos, setTurnos] = useState([]);
     const [territorios, setTerritorios] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [errorCarga, setErrorCarga] = useState('');
-    const [intentoCarga, setIntentoCarga] = useState(0);
     const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
     const currentServiceYear = getServiceYear();
@@ -64,42 +62,30 @@ const EstadisticasDashboard = () => {
 
         const fetchData = async () => {
             setLoading(true);
-            setErrorCarga('');
             try {
+                const promesaTerritorios = (territoriosCache && territoriosCache.length > 0)
+                    ? Promise.resolve(territoriosCache)
+                    : cargarTerritorios();
+
                 const [resTurnos, dataTerritorios, resStatsTel] = await Promise.all([
                     fetch(`${api}/api/turnos/todos?year=${currentServiceYear}`),
-                    cargarTerritorios(),
+                    promesaTerritorios,
                     fetch(`${api}/api/numeros/estadisticas`)
                 ]);
 
                 if (!activo) return;
-                if (!resTurnos.ok) {
-                    throw new Error(resTurnos.status === 403
-                        ? 'No tienes permiso para consultar las estadísticas de turnos.'
-                        : `No se pudieron cargar los turnos (HTTP ${resTurnos.status}).`);
-                }
-                if (!resStatsTel.ok) {
-                    throw new Error(resStatsTel.status === 403
-                        ? 'No tienes permiso para consultar las estadísticas telefónicas.'
-                        : `No se pudieron cargar las estadísticas telefónicas (HTTP ${resStatsTel.status}).`);
-                }
 
-                const [listaTurnos, statsTelefonicaData] = await Promise.all([
-                    resTurnos.json(),
-                    resStatsTel.json()
-                ]);
-                if (!Array.isArray(listaTurnos) || !Array.isArray(dataTerritorios)) {
-                    throw new Error('El backend devolvió datos de estadísticas con un formato inválido.');
+                if (resTurnos.ok) {
+                    setTurnos(await resTurnos.json());
                 }
-                if (!statsTelefonicaData || typeof statsTelefonicaData !== 'object' || Array.isArray(statsTelefonicaData)) {
-                    throw new Error('El backend devolvió estadísticas telefónicas con un formato inválido.');
+                if (Array.isArray(dataTerritorios)) {
+                    setTerritorios(dataTerritorios);
                 }
-                setTurnos(listaTurnos);
-                setTerritorios(dataTerritorios);
-                setStatsTelefonica(statsTelefonicaData);
+                if (resStatsTel.ok) {
+                    setStatsTelefonica(await resStatsTel.json());
+                }
             } catch (error) {
                 console.error("Error al cargar datos", error);
-                if (activo) setErrorCarga(error.message || 'No se pudieron cargar las estadísticas.');
             } finally {
                 if (activo) setLoading(false);
             }
@@ -109,7 +95,7 @@ const EstadisticasDashboard = () => {
         return () => {
             activo = false;
         };
-    }, [api, currentServiceYear, cargarTerritorios, intentoCarga]);
+    }, [api, currentServiceYear, territoriosCache, cargarTerritorios]);
 
     // --- Pública Stats (12 meses del Año de Servicio vigente: Septiembre a Agosto) ---
     const { dataMensual, totalCuposCubiertos } = useMemo(() => {
@@ -346,16 +332,6 @@ const EstadisticasDashboard = () => {
                 <div className="spinner-border text-primary" role="status">
                     <span className="visually-hidden">Cargando métricas...</span>
                 </div>
-            </div>
-        );
-    }
-    if (errorCarga) {
-        return (
-            <div className="alert alert-danger my-4" role="alert">
-                <p className="mb-2">{errorCarga}</p>
-                <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => setIntentoCarga(attempt => attempt + 1)}>
-                    Reintentar
-                </button>
             </div>
         );
     }

@@ -1,6 +1,8 @@
 import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
 import { registerRoute } from 'workbox-routing';
-import { NetworkOnly } from 'workbox-strategies';
+import { NetworkFirst, NetworkOnly } from 'workbox-strategies';
+import { BackgroundSyncPlugin } from 'workbox-background-sync';
+import { ExpirationPlugin } from 'workbox-expiration';
 
 // Limpiar cachés de versiones anteriores y precargar assets compilados por Vite
 cleanupOutdatedCaches();
@@ -26,20 +28,35 @@ registerRoute(
     new NetworkOnly()
 );
 
-// Los datos de API son privados y no deben compartirse entre sesiones en una caché local.
+// 1. Caching con respaldo offline para GET (Territorios, Edificios, Números, etc.)
 registerRoute(
     ({ url, request }) =>
         request.method === 'GET' &&
         rutasApi.some(ruta => url.pathname.startsWith(ruta)),
-    new NetworkOnly()
+    new NetworkFirst({
+        cacheName: 'api-cache',
+        networkTimeoutSeconds: 4,
+        plugins: [
+            new ExpirationPlugin({
+                maxEntries: 60,
+                maxAgeSeconds: 24 * 60 * 60 // 24 horas
+            })
+        ]
+    })
 );
 
-// No encolar cambios: una solicitud pendiente podría ejecutarse con otra sesión.
+// 2. Background Sync para modificaciones offline (POST, PUT, DELETE)
+const bgSyncPlugin = new BackgroundSyncPlugin('api-sync-queue', {
+    maxRetentionTime: 24 * 60, // Reintentar hasta por 24 horas
+});
+
 registerRoute(
     ({ request, url }) =>
         ['POST', 'PUT', 'DELETE'].includes(request.method) &&
         rutasApi.some(ruta => url.pathname.startsWith(ruta)),
-    new NetworkOnly()
+    new NetworkOnly({
+        plugins: [bgSyncPlugin]
+    })
 );
 
 self.addEventListener('install', () => {
@@ -47,22 +64,5 @@ self.addEventListener('install', () => {
 });
 
 self.addEventListener('activate', (event) => {
-    const eliminarColaAnterior = new Promise(resolve => {
-        const request = indexedDB.deleteDatabase('workbox-background-sync');
-        request.onsuccess = () => resolve();
-        request.onerror = () => {
-            console.error('No se pudo borrar la cola offline anterior:', request.error);
-            resolve();
-        };
-        request.onblocked = () => {
-            console.warn('La eliminación de la cola offline anterior está bloqueada por otra pestaña.');
-            resolve();
-        };
-    });
-
-    event.waitUntil(Promise.all([
-        self.clients.claim(),
-        caches.delete('api-cache'),
-        eliminarColaAnterior
-    ]));
+    event.waitUntil(self.clients.claim());
 });

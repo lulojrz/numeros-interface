@@ -29,7 +29,7 @@ const sumarDiasAFecha = (fechaStr, dias) => {
 
 const AdminSalidas = () => {
     const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
-    const { cargarTerritorios } = useContext(NumerosContext);
+    const { territorios: territoriosCache, cargarTerritorios } = useContext(NumerosContext);
 
     const [disponibilidades, setDisponibilidades] = useState([]);
     const [conductores, setConductores] = useState([]);
@@ -37,7 +37,6 @@ const AdminSalidas = () => {
     const [territorios, setTerritorios] = useState([]);
     const [paginaConductores, setPaginaConductores] = useState(1);
     const [loading, setLoading] = useState(true);
-    const [loadError, setLoadError] = useState('');
     const [mapaViewer, setMapaViewer] = useState(false);
     const [vistaSemana, setVistaSemana] = useState('actual'); // 'pasadas' | 'actual' | 'proximas'
 
@@ -66,59 +65,39 @@ const AdminSalidas = () => {
     const recargarSalidas = useCallback(async () => {
         const { desde, hasta } = obtenerRangoSalidas();
         const resSalidas = await fetch(`${api}/salidas/rango?desde=${desde}&hasta=${hasta}`);
-        if (!resSalidas.ok) throw new Error(`No se pudieron cargar las salidas (HTTP ${resSalidas.status}).`);
-        const listaSalidas = await resSalidas.json();
-        if (!Array.isArray(listaSalidas)) throw new Error('El backend devolvió una lista de salidas inválida.');
-        setSalidas(listaSalidas);
+        if (resSalidas.ok) {
+            setSalidas(await resSalidas.json());
+        }
     }, [api, obtenerRangoSalidas]);
 
     const fetchData = useCallback(async () => {
         setLoading(true);
-        setLoadError('');
         try {
             const { desde, hasta } = obtenerRangoSalidas();
+            const promesaTerritorios = (territoriosCache && territoriosCache.length > 0)
+                ? Promise.resolve(territoriosCache)
+                : cargarTerritorios();
+
             const [resDisp, resCond, resSalidas, dataTerr] = await Promise.all([
                 fetch(`${api}/disponibilidades/traer`),
                 fetch(`${api}/usuarios/conductores`),
                 fetch(`${api}/salidas/rango?desde=${desde}&hasta=${hasta}`),
-                cargarTerritorios()
+                promesaTerritorios
             ]);
 
-            if (!resDisp.ok) {
-                throw new Error(resDisp.status === 403
-                    ? 'No tienes permiso para consultar las disponibilidades.'
-                    : `No se pudieron cargar las disponibilidades (HTTP ${resDisp.status}).`);
+            if (resDisp.ok) setDisponibilidades(await resDisp.json());
+            if (resCond.ok) {
+                const listaCond = await resCond.json();
+                setConductores(Array.isArray(listaCond) ? listaCond : []);
             }
-            if (!resCond.ok) {
-                throw new Error(resCond.status === 403
-                    ? 'No tienes permiso para consultar los conductores.'
-                    : `No se pudieron cargar los conductores (HTTP ${resCond.status}).`);
-            }
-            if (!resSalidas.ok) {
-                throw new Error(resSalidas.status === 403
-                    ? 'No tienes permiso para consultar las salidas.'
-                    : `No se pudieron cargar las salidas (HTTP ${resSalidas.status}).`);
-            }
-
-            const [listaDisponibilidades, listaConductores, listaSalidas] = await Promise.all([
-                resDisp.json(),
-                resCond.json(),
-                resSalidas.json()
-            ]);
-            if (!Array.isArray(listaDisponibilidades) || !Array.isArray(listaConductores) || !Array.isArray(listaSalidas)) {
-                throw new Error('El backend devolvió un formato de datos inválido.');
-            }
-            setDisponibilidades(listaDisponibilidades);
-            setConductores(listaConductores);
-            setSalidas(listaSalidas);
+            if (resSalidas.ok) setSalidas(await resSalidas.json());
             if (Array.isArray(dataTerr)) setTerritorios(dataTerr);
         } catch (e) {
             console.error(e);
-            setLoadError(e.message || 'Ocurrió un error al cargar los datos.');
         } finally {
             setLoading(false);
         }
-    }, [api, obtenerRangoSalidas, cargarTerritorios]);
+    }, [api, obtenerRangoSalidas, territoriosCache, cargarTerritorios]);
 
     useEffect(() => {
         fetchData();
@@ -201,14 +180,12 @@ const AdminSalidas = () => {
     const borrarSalida = async (id) => {
         try {
             const res = await fetchConCsrf(`${api}/salidas/borrar/${id}`, { method: 'DELETE' });
-            if (!res.ok) {
-                throw new Error(`No se pudo borrar la salida (HTTP ${res.status}).`);
+            if (res.ok) {
+                Toast.fire({ icon: 'success', title: 'Borrada' });
+                await recargarSalidas();
             }
-            Toast.fire({ icon: 'success', title: 'Borrada' });
-            await recargarSalidas();
         } catch (e) {
             console.error(e);
-            Toast.fire({ icon: 'error', title: e.message || 'No se pudo borrar la salida' });
         }
     };
 
@@ -217,17 +194,7 @@ const AdminSalidas = () => {
         return dias[new Date(`${fechaStr}T12:00:00`).getDay()];
     };
 
-    if (loading) return <div className="text-center mt-5" role="status"><div className="spinner-border text-primary" aria-hidden="true"></div><span className="visually-hidden">Cargando salidas...</span></div>;
-    if (loadError) {
-        return (
-            <div className="alert alert-danger mt-4" role="alert">
-                <p className="mb-2">{loadError}</p>
-                <button type="button" className="btn btn-outline-danger btn-sm" onClick={fetchData}>
-                    Reintentar
-                </button>
-            </div>
-        );
-    }
+    if (loading) return <div className="text-center mt-5"><div className="spinner-border text-primary"></div></div>;
 
     // Agrupar disponibilidades por día
     const dispPorDia = disponibilidades.reduce((acc, d) => {
@@ -473,24 +440,24 @@ const AdminSalidas = () => {
                             <h5 className="fw-bold mb-3"><i className="bi bi-plus-circle me-2"></i>Programar Nueva Salida</h5>
                             <form onSubmit={crearSalida} className="row g-3">
                                 <div className="col-md-6">
-                                    <label htmlFor="salidaFecha" className="form-label small fw-bold">Fecha</label>
-                                    <input id="salidaFecha" type="date" className="form-control" required value={fecha} onChange={e => setFecha(e.target.value)} />
+                                    <label className="form-label small fw-bold">Fecha</label>
+                                    <input type="date" className="form-control" required value={fecha} onChange={e => setFecha(e.target.value)} />
                                 </div>
                                 <div className="col-md-6">
-                                    <label htmlFor="salidaHora" className="form-label small fw-bold">Hora</label>
-                                    <input id="salidaHora" type="time" className="form-control" required value={hora} onChange={e => setHora(e.target.value)} />
+                                    <label className="form-label small fw-bold">Hora</label>
+                                    <input type="time" className="form-control" required value={hora} onChange={e => setHora(e.target.value)} />
                                 </div>
                                 <div className="col-md-6">
-                                    <label htmlFor="salidaPuntoEncuentro" className="form-label small fw-bold">Punto de Encuentro</label>
-                                    <input id="salidaPuntoEncuentro" type="text" className="form-control" required value={puntoEncuentro} onChange={e => setPuntoEncuentro(e.target.value)} placeholder="Ej: Salón, Casa hno Juan..." />
+                                    <label className="form-label small fw-bold">Punto de Encuentro</label>
+                                    <input type="text" className="form-control" required value={puntoEncuentro} onChange={e => setPuntoEncuentro(e.target.value)} placeholder="Ej: Salón, Casa hno Juan..." />
                                 </div>
                                 <div className="col-md-6">
-                                    <label htmlFor="salidaGrupos" className="form-label small fw-bold text-primary">Grupo(s) Destinatario(s)</label>
-                                    <input id="salidaGrupos" type="text" className="form-control border-primary" required value={grupos} onChange={e => setGrupos(e.target.value)} placeholder="Ej: Toda la congregación, Grupo 1 y 2..." />
+                                    <label className="form-label small fw-bold text-primary">Grupo(s) Destinatario(s)</label>
+                                    <input type="text" className="form-control border-primary" required value={grupos} onChange={e => setGrupos(e.target.value)} placeholder="Ej: Toda la congregación, Grupo 1 y 2..." />
                                 </div>
                                 <div className="col-md-12">
-                                    <label htmlFor="salidaConductor" className="form-label small fw-bold">Conductor</label>
-                                    <select id="salidaConductor" className="form-select" required value={conductorId} onChange={e => setConductorId(e.target.value)}>
+                                    <label className="form-label small fw-bold">Conductor</label>
+                                    <select className="form-select" required value={conductorId} onChange={e => setConductorId(e.target.value)}>
                                         <option value="">Seleccione...</option>
                                         {conductores.map(usuario => (
                                             <option key={usuario.id} value={usuario.id}>{usuario.nombre} {usuario.apellido}</option>

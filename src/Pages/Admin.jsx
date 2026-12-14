@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react'
+import React, { useContext , useState, useEffect} from 'react'
 import { NumerosContext } from '../context/NumerosContext'
 import FormularioAgregar from '../Components/FormularioAgregar.jsx'
 import ListaNumeros from '../Components/ListaNumeros.jsx'
@@ -14,22 +14,26 @@ import GestionEdificios from '../Components/GestionEdificios.jsx'
 import AdminSalidas from '../Components/AdminSalidas.jsx'
 import { Link } from 'react-router-dom'
 import { obtenerPermisosAdmin } from '../utils/permisos'
+import { traerTodosLosUsuarios } from '../utils/usuarios'
 import { exportarInformePublicaPDF } from '../utils/exportPublica.js'
 
 const Admin = () => {
-  const { numeros, currentUser } = useContext(NumerosContext)
+  const {numeros}= useContext(NumerosContext)
   const numerosContestados = numeros.filter(numero => numero.contesta);
   const [clickeditar,setClickeditar]= useState(false)
   const [clickagregar,setClickagregar]= useState(false)
   const [clickllamados,setClickllamados]= useState(false)
   const [clickReservas, setClickReservas] = useState(false)
   const [clickPorEliminar,setClickPorEliminar]= useState(false)
-  const permisos = obtenerPermisosAdmin(currentUser || {})
-  const isANC = permisos.puedeGestionarUsuarios
-  const isFullAdmin = permisos.puedeAdministrarTodo
-  const isTelefonicaAdmin = permisos.puedeAdministrarTelefonica
-  const isPublicaAdmin = permisos.puedeAdministrarPublica
-  const isEdificiosAdmin = permisos.puedeAdministrarEdificios
+  const [initialPermissions] = useState(() => obtenerPermisosAdmin({
+    privilegio: localStorage.getItem('privilegio'),
+    asignacion: localStorage.getItem('asignacion')
+  }))
+  const [isANC, setIsANC] = useState(initialPermissions.puedeGestionarUsuarios)
+  const [isFullAdmin, setIsFullAdmin] = useState(initialPermissions.puedeAdministrarTodo)
+  const [isTelefonicaAdmin, setIsTelefonicaAdmin] = useState(initialPermissions.puedeAdministrarTelefonica)
+  const [isPublicaAdmin, setIsPublicaAdmin] = useState(initialPermissions.puedeAdministrarPublica)
+  const [isEdificiosAdmin, setIsEdificiosAdmin] = useState(initialPermissions.puedeAdministrarEdificios)
   const clavePestanaAdmin = `adminTab:${localStorage.getItem('usuarioId') || localStorage.getItem('usuario') || 'session'}`
   const [pestanaSeleccionada, setPestanaSeleccionada] = useState(() => sessionStorage.getItem(clavePestanaAdmin) || 'telefonica')
   const pestanaPermitida = pestanaSeleccionada === 'telefonica' ||
@@ -43,12 +47,35 @@ const Admin = () => {
     setPestanaSeleccionada(pestana)
   }
 
+  useEffect(() => {
+    const fetchPrivilegio = async () => {
+      try {
+        const data = await traerTodosLosUsuarios(import.meta.env.VITE_API_URL);
+        const currentUser = data.find(u => u.usuario === localStorage.getItem('usuario'));
+        if (currentUser) {
+          localStorage.setItem('asignacion', currentUser.asignacion || '');
+          localStorage.setItem('privilegio', currentUser.privilegio || '');
+          const permissions = obtenerPermisosAdmin(currentUser);
+          setIsANC(permissions.puedeGestionarUsuarios);
+          setIsFullAdmin(permissions.puedeAdministrarTodo);
+          setIsTelefonicaAdmin(permissions.puedeAdministrarTelefonica);
+          setIsPublicaAdmin(permissions.puedeAdministrarPublica);
+          setIsEdificiosAdmin(permissions.puedeAdministrarEdificios);
+        }
+      } catch (error) {
+        console.error('Error al verificar los permisos administrativos', error);
+      }
+    };
+    fetchPrivilegio();
+  }, []);
+
   return (
  
 
 <div className='container my-5'> 
     <div className='card shadow-lg p-4'> 
-
+        
+       
         <div className="d-flex justify-content-between align-items-center flex-wrap mb-4">
             <h1 className="h2 mb-2 mb-md-0">Panel de Administracion</h1> 
             <div className="d-flex gap-2 align-items-center flex-wrap">

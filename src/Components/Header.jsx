@@ -1,11 +1,12 @@
 import React, { useContext, useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { NumerosContext } from '../context/NumerosContext'
+import { obtenerColaPendiente } from '../utils/offlineSync'
 import Swal from 'sweetalert2'
 import { fetchConCsrf } from '../utils/csrf'
 
 const Header = () => {
-  const { isAuthenticated, setIsAuth, setCurrentUser, theme, setTheme, abrirBuscador } = useContext(NumerosContext);
+  const { isAuthenticated, setIsAuth, theme, setTheme, abrirBuscador } = useContext(NumerosContext);
   const navigate = useNavigate();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -23,10 +24,9 @@ const Header = () => {
         throw new Error(`Logout failed with status ${response.status}`);
       }
 
-      ['isAuth', 'usuario', 'usuarioId', 'privilegio', 'asignacion', 'habilitacionPublica', 'conductor']
+      ['isAuth', 'usuario', 'usuarioId', 'privilegio', 'asignacion', 'habilitacionPublica',"token","conductor"]
         .forEach((key) => localStorage.removeItem(key));
       setIsAuth(false);
-      setCurrentUser(null);
       navigate('/');
     } catch (error) {
       console.error('Error al cerrar sesión en el servidor:', error);
@@ -44,16 +44,39 @@ const Header = () => {
   const [usuarios, setUsuarios] = useState([]);
   const [showContacto, setShowContacto] = useState(false);
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [colaCount, setColaCount] = useState(() => {
+    try {
+      return obtenerColaPendiente().length;
+    } catch {
+      return 0;
+    }
+  });
 
   useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
+    const handleOnline = () => {
+      setIsOnline(true);
+      setColaCount(obtenerColaPendiente().length);
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      setColaCount(obtenerColaPendiente().length);
+    };
+    const handleQueueChange = (e) => {
+      if (e && e.detail && e.detail.count !== undefined) {
+        setColaCount(e.detail.count);
+      } else {
+        setColaCount(obtenerColaPendiente().length);
+      }
+    };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('offline-queue-changed', handleQueueChange);
+
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('offline-queue-changed', handleQueueChange);
     };
   }, []);
 
@@ -72,7 +95,7 @@ const Header = () => {
       };
       fetchUsuarios();
     }
-  }, [showContacto, usuarios.length]);
+  }, [showContacto]);
 
   const contactosServicio = usuarios.filter(u => {
     const asig = (u.asignacion || '').trim().toLowerCase();
@@ -101,10 +124,19 @@ const Header = () => {
             {!isOnline ? (
               <span
                 className="badge bg-warning bg-opacity-25 text-warning-emphasis border border-warning rounded-pill px-2 py-1 small d-flex align-items-center gap-1"
-                title="Sin conexión: las funciones que requieren datos del servidor no están disponibles."
+                title="Modo sin conexión activo. Tus marcas se guardan localmente y se sincronizan al recuperar internet."
               >
                 <i className="bi bi-wifi-off"></i>
-                <span className="d-none d-sm-inline">Sin conexión</span>
+                <span className="d-none d-sm-inline">Offline</span>
+                {colaCount > 0 && <span className="badge bg-warning text-dark px-1">{colaCount}</span>}
+              </span>
+            ) : colaCount > 0 ? (
+              <span
+                className="badge bg-info bg-opacity-25 text-info-emphasis border border-info rounded-pill px-2 py-1 small d-flex align-items-center gap-1"
+                title="Sincronizando cambios pendientes con el servidor..."
+              >
+                <i className="bi bi-arrow-repeat"></i>
+                <span className="d-none d-sm-inline">Sincronizando ({colaCount})</span>
               </span>
             ) : null}
             { isAuthenticated &&  
