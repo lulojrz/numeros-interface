@@ -4,7 +4,7 @@ import { obtenerConflictoAsignacion } from '../utils/territorioAsignaciones';
 import { fetchConCsrf } from '../utils/csrf';
 import { NumerosContext } from '../context/NumerosContext';
 
-const MAPA_GENERAL_URL = import.meta.env.VITE_MAPA_GENERAL_URL || '/mapa_general.jpg';
+const MAPA_GENERAL_EMBED_URL = 'https://www.google.com/maps/d/embed?mid=1Q2YLge2FsHV1aUYzNV4fzLL8MHNwV2Y&ehbc=2E312F';
 
 // Utilidades de fecha y agrupación semanal (Lunes a Domingo)
 const obtenerLunesDeSemana = (fechaStr) => {
@@ -39,7 +39,7 @@ const AdminSalidas = () => {
     const [territorios, setTerritorios] = useState([]);
     const [paginaConductores, setPaginaConductores] = useState(1);
     const [loading, setLoading] = useState(true);
-    const [mapaViewer, setMapaViewer] = useState(false);
+    const [mapaViewer, setMapaViewer] = useState(null); // { tipo: 'mymaps' | 'imagen', src: string, titulo: string } | null
     const [vistaSemana, setVistaSemana] = useState('actual'); // 'pasadas' | 'actual' | 'proximas'
 
     const [fecha, setFecha] = useState('');
@@ -476,7 +476,13 @@ const AdminSalidas = () => {
                                         <button
                                             type="button"
                                             className="btn btn-sm btn-outline-success fw-bold py-0"
-                                            onClick={() => setMapaViewer(MAPA_GENERAL_URL)}
+                                            onClick={() =>
+                                                setMapaViewer({
+                                                    tipo: 'mymaps',
+                                                    src: MAPA_GENERAL_EMBED_URL,
+                                                    titulo: 'Mapa de Territorios'
+                                                })
+                                            }
                                         >
                                             <i className="bi bi-eye me-1"></i> Ver Mapa General
                                         </button>
@@ -504,7 +510,13 @@ const AdminSalidas = () => {
                                                             <button
                                                                 type="button"
                                                                 className="btn btn-outline-info fw-bold"
-                                                                onClick={() => setMapaViewer(terrObj.imagen)}
+                                                                onClick={() =>
+                                                                    setMapaViewer({
+                                                                        tipo: 'imagen',
+                                                                        src: terrObj.imagen,
+                                                                        titulo: `Territorio ${terrObj.numero}`
+                                                                    })
+                                                                }
                                                                 title={`Ver mapa del Territorio ${terrObj.numero}`}
                                                             >
                                                                 <i className="bi bi-image"></i>
@@ -657,26 +669,70 @@ const AdminSalidas = () => {
                 </div>
             </div>
 
-            {/* Modal Visor de Mapa */}
+            {/* Modal Visor de Mapa (My Maps interactivo o imagen individual de territorio) */}
             {mapaViewer && (
-                <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(0,0,0,0.85)', zIndex: 9999, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                    <div style={{ position: 'relative', maxWidth: '95%', maxHeight: '95%' }}>
-                        <button onClick={() => setMapaViewer(false)} className="btn btn-danger position-absolute shadow" style={{ top: '-15px', right: '-15px', borderRadius: '50%', width: '40px', height: '40px', padding: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 10000 }}>
-                            <i className="bi bi-x-lg"></i>
-                        </button>
-                        <img
-                            src={typeof mapaViewer === 'string' ? mapaViewer : MAPA_GENERAL_URL}
-                            alt="Mapa"
-                            className="img-fluid rounded shadow-lg"
-                            style={{ maxHeight: '90vh', objectFit: 'contain' }}
-                            onError={(e) => {
-                                if (e.currentTarget.src !== `${window.location.origin}/mapa_general.jpg`) {
-                                    e.currentTarget.src = '/mapa_general.jpg';
-                                }
-                            }}
-                        />
+                <div
+                    onClick={() => setMapaViewer(null)}
+                    style={{
+                        position: 'fixed',
+                        top: 0,
+                        left: 0,
+                        width: '100%',
+                        height: '100%',
+                        backgroundColor: 'rgba(0,0,0,0.6)',
+                        zIndex: 9999,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        padding: '1rem'
+                    }}
+                >
+                    <div
+                        className="shadow-lg bg-body"
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                            width: '100%',
+                            maxWidth: '1200px',
+                            height: '90vh',
+                            borderRadius: '1rem',
+                            overflow: 'hidden',
+                            display: 'flex',
+                            flexDirection: 'column'
+                        }}
+                    >
+                        <div className="d-flex justify-content-between align-items-center p-3 border-bottom bg-body-tertiary">
+                            <h5 className="m-0 fw-bold text-primary">
+                                <i className="bi bi-geo-alt-fill me-2"></i>
+                                {mapaViewer.titulo}
+                            </h5>
+                            <button
+                                type="button"
+                                className="btn-close"
+                                onClick={() => setMapaViewer(null)}
+                                aria-label="Cerrar"
+                            ></button>
+                        </div>
 
-
+                        {mapaViewer.tipo === 'mymaps' ? (
+                            <div className="flex-grow-1 position-relative">
+                                <iframe
+                                    src={mapaViewer.src}
+                                    title={mapaViewer.titulo}
+                                    style={{ border: 0, width: '100%', height: '100%', position: 'absolute', top: 0, left: 0 }}
+                                    allowFullScreen
+                                ></iframe>
+                            </div>
+                        ) : (
+                            <div className="flex-grow-1 d-flex justify-content-center align-items-center p-3 overflow-auto bg-dark bg-opacity-10">
+                                <img
+                                    src={mapaViewer.src}
+                                    alt={mapaViewer.titulo}
+                                    className="img-fluid rounded shadow"
+                                    style={{ maxHeight: '100%', objectFit: 'contain' }}
+                                />
+                            </div>
+                        )}
                     </div>
                 </div>
             )}
