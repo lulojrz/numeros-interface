@@ -4,6 +4,8 @@ import { obtenerConflictoAsignacion } from '../utils/territorioAsignaciones';
 import { fetchConCsrf } from '../utils/csrf';
 import { NumerosContext } from '../context/NumerosContext';
 
+const MAPA_GENERAL_URL = import.meta.env.VITE_MAPA_GENERAL_URL || '/mapa_general.jpg';
+
 // Utilidades de fecha y agrupación semanal (Lunes a Domingo)
 const obtenerLunesDeSemana = (fechaStr) => {
     const fechaObj = new Date(`${fechaStr}T12:00:00`);
@@ -471,7 +473,11 @@ const AdminSalidas = () => {
                                         <label className="form-label small fw-bold text-success m-0">
                                             <i className="bi bi-map-fill me-1"></i> Territorios Asignados (Hasta 3 opcionales)
                                         </label>
-                                        <button type="button" className="btn btn-sm btn-outline-success fw-bold py-0" onClick={() => setMapaViewer('/mapa_general.jpg')}>
+                                        <button
+                                            type="button"
+                                            className="btn btn-sm btn-outline-success fw-bold py-0"
+                                            onClick={() => setMapaViewer(MAPA_GENERAL_URL)}
+                                        >
                                             <i className="bi bi-eye me-1"></i> Ver Mapa General
                                         </button>
                                     </div>
@@ -658,7 +664,19 @@ const AdminSalidas = () => {
                         <button onClick={() => setMapaViewer(false)} className="btn btn-danger position-absolute shadow" style={{ top: '-15px', right: '-15px', borderRadius: '50%', width: '40px', height: '40px', padding: 0, display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 10000 }}>
                             <i className="bi bi-x-lg"></i>
                         </button>
-                        <img src={typeof mapaViewer === 'string' ? mapaViewer : "/mapa_general.jpg"} alt="Mapa" className="img-fluid rounded shadow-lg" style={{ maxHeight: '90vh', objectFit: 'contain' }} />
+                        <img
+                            src={typeof mapaViewer === 'string' ? mapaViewer : MAPA_GENERAL_URL}
+                            alt="Mapa"
+                            className="img-fluid rounded shadow-lg"
+                            style={{ maxHeight: '90vh', objectFit: 'contain' }}
+                            onError={(e) => {
+                                if (e.currentTarget.src !== `${window.location.origin}/mapa_general.jpg`) {
+                                    e.currentTarget.src = '/mapa_general.jpg';
+                                }
+                            }}
+                        />
+
+
                     </div>
                 </div>
             )}
