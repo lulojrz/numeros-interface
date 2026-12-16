@@ -203,8 +203,6 @@ const GestionEdificios = () => {
         }
     };
 
-   
-
     const agregarManzana = async (territorioId) => {
         const { value: formValues } = await Swal.fire({
             title: 'Nueva Manzana',
@@ -261,7 +259,7 @@ const GestionEdificios = () => {
         const { value: formValues } = await Swal.fire({
             title: 'Nuevo Edificio',
             html: `
-                <input id="swal-dir" class="swal2-input" placeholder="Dirección (Ej: Cabildo 2040)">
+                <input id="swal-dir" class="swal2-input" placeholder="Dirección (Ej: Av. Cabildo 2040)">
                 <select id="swal-cat" class="swal2-input">
                     <option value="Edificio">Edificio (con departamentos)</option>
                     <option value="Casa">Casa (Única)</option>
@@ -276,7 +274,7 @@ const GestionEdificios = () => {
             showCancelButton: true,
             confirmButtonText: 'Crear y Autogenerar',
             preConfirm: () => {
-                const dir = document.getElementById('swal-dir').value;
+                const dir = document.getElementById('swal-dir').value.trim();
                 const cat = document.getElementById('swal-cat').value;
                 const pisos = parseInt(document.getElementById('swal-pisos').value) || 1;
                 const dptos = parseInt(document.getElementById('swal-dptos').value) || 1;
@@ -309,8 +307,8 @@ const GestionEdificios = () => {
                 return {
                     direccion: dir,
                     categoria: cat,
-                    cantidadPisos: cat === 'Casa' || cat === 'Negocio' ? 1 : pisos,
-                    departamentosPorPiso: cat === 'Casa' || cat === 'Negocio' ? 1 : dptos,
+                    cantidadPisos: cat === 'Negocio' ? null : (cat === 'Casa' ? 1 : pisos),
+                    departamentosPorPiso: cat === 'Negocio' ? null : (cat === 'Casa' ? 1 : dptos),
                     manzana: { id: manzanaId },
                     departamentos: departamentos
                 };
@@ -399,6 +397,25 @@ const GestionEdificios = () => {
     const usuariosOrdenados = [...usuarios].sort((a, b) =>
         `${a.apellido || ''} ${a.nombre || ''}`.localeCompare(`${b.apellido || ''} ${b.nombre || ''}`, 'es')
     );
+
+    // Agrupar edificios por calle y ordenar por altura (Opción 1)
+    const edificiosPorCalle = currentManzanaFull?.edificios
+        ? Object.entries(
+            currentManzanaFull.edificios.reduce((grupos, edificio) => {
+                const dir = (edificio.direccion || '').trim();
+                const match = dir.match(/^(.*?)\s+(\d+.*)$/);
+                const calle = match ? match[1] : 'Otras direcciones';
+                if (!grupos[calle]) grupos[calle] = [];
+                grupos[calle].push(edificio);
+                return grupos;
+            }, {})
+        ).map(([calle, lista]) => ({
+            calle,
+            edificios: [...lista].sort((a, b) =>
+                (a.direccion || '').localeCompare(b.direccion || '', 'es', { numeric: true })
+            )
+        }))
+        : [];
 
     return (
         <div className="mt-3">
@@ -544,65 +561,101 @@ const GestionEdificios = () => {
                             </div>
                             <div className="card-body bg-body-tertiary">
                                 <div className="row g-2">
-                                    {(currentEdificioFull.departamentos || []).sort((a, b) => a.piso.localeCompare(b.piso) || a.letra.localeCompare(b.letra)).map(dpto => (
-                                        <div className="col-4 col-sm-3 col-md-2" key={dpto.id}>
-                                            <div className="card border-0 shadow-sm text-center position-relative">
-                                                <div className="card-body p-2">
-                                                    <button className="btn btn-sm btn-link text-danger position-absolute" style={{ top: -5, right: -5, padding: 0 }} onClick={() => borrarDpto(dpto.id)}>
-                                                        <i className="bi bi-x-circle-fill"></i>
-                                                    </button>
-                                                    <div className="fw-bold">{dpto.piso}-{dpto.letra}</div>
+                                    {(currentEdificioFull.departamentos || [])
+                                        .sort((a, b) => {
+                                            if (a.piso === 'PB') return -1;
+                                            if (b.piso === 'PB') return 1;
+                                            return a.piso.localeCompare(b.piso, undefined, { numeric: true }) || a.letra.localeCompare(b.letra);
+                                        })
+                                        .map(dpto => (
+                                            <div className="col-4 col-sm-3 col-md-2" key={dpto.id}>
+                                                <div className="card border-0 shadow-sm text-center position-relative">
+                                                    <div className="card-body p-2">
+                                                        <button className="btn btn-sm btn-link text-danger position-absolute" style={{ top: -5, right: -5, padding: 0 }} onClick={() => borrarDpto(dpto.id)}>
+                                                            <i className="bi bi-x-circle-fill"></i>
+                                                        </button>
+                                                        <div className="fw-bold">{dpto.piso}-{dpto.letra}</div>
+                                                    </div>
                                                 </div>
                                             </div>
-                                        </div>
-                                    ))}
+                                        ))}
                                 </div>
                             </div>
                         </div>
                     ) :
 
-                        /* VISTA: MANZANA -> EDIFICIOS */
+                        /* VISTA: MANZANA -> EDIFICIOS AGRUPADOS POR CALLE */
                         manzanaSeleccionada && currentManzanaFull ? (
                             <div className="card shadow-sm border-0 animate__animated animate__fadeIn">
-                                <div className="card-header bg-body border-bottom-0 pt-4 pb-2 d-flex justify-content-between align-items-center">
+                                <div className="card-header bg-body border-bottom-0 pt-4 pb-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
                                     <div>
                                         <button className="btn btn-sm btn-light me-3 rounded-pill" onClick={() => setManzanaSeleccionada(null)}>
                                             <i className="bi bi-arrow-left"></i> Volver a Manzanas
                                         </button>
                                         <span className="h5 fw-bold mb-0 text-primary">{currentManzanaFull.nombre}</span>
+                                        <span className="badge bg-secondary-subtle text-body-emphasis ms-2">
+                                            {currentManzanaFull.edificios?.length || 0} direcciones
+                                        </span>
                                     </div>
                                     <button className="btn btn-success btn-sm rounded-pill shadow-sm" onClick={() => agregarEdificio(currentManzanaFull.id)}>
                                         <i className="bi bi-plus-lg me-1"></i> Nuevo Edificio
                                     </button>
                                 </div>
                                 <div className="card-body bg-body-tertiary">
-                                    <div className="row g-3">
-                                        {(!currentManzanaFull.edificios || currentManzanaFull.edificios.length === 0) ? (
-                                            <div className="col-12 text-center py-4 text-muted">
-                                                No hay edificios creados en esta manzana.
-                                            </div>
-                                        ) : (
-                                            currentManzanaFull.edificios.map(e => (
-                                                <div className="col-12 col-md-6 col-xl-4" key={e.id}>
-                                                    <div className="card h-100 border-0 shadow-sm">
-                                                        <div className="card-body">
-                                                            <div className="d-flex justify-content-between">
-                                                                <h6 className="fw-bold">{e.direccion}</h6>
-                                                                <button className="btn btn-sm btn-link text-danger p-0" onClick={() => borrarEdificio(e.id)}><i className="bi bi-trash"></i></button>
-                                                            </div>
-                                                            <span className="badge bg-secondary mb-2">{e.categoria}</span>
-                                                            <div className="text-muted small mb-3">
-                                                                {e.departamentos?.length || 0} timbres configurados
-                                                            </div>
-                                                            <button className="btn btn-outline-primary btn-sm w-100" onClick={() => setEdificioSeleccionado(e)}>
-                                                                <i className="bi bi-grid-3x3-gap"></i> Editar Timbres
-                                                            </button>
-                                                        </div>
-                                                    </div>
+                                    {edificiosPorCalle.length === 0 ? (
+                                        <div className="text-center py-4 text-muted">
+                                            No hay edificios creados en esta manzana.
+                                        </div>
+                                    ) : (
+                                        edificiosPorCalle.map(({ calle, edificios }) => (
+                                            <div key={calle} className="mb-4">
+                                                <div className="d-flex align-items-center mb-2 pb-1 border-bottom">
+                                                    <h6 className="fw-bold text-uppercase text-secondary m-0">
+                                                        <i className="bi bi-signpost-split me-2 text-primary"></i>
+                                                        {calle}
+                                                    </h6>
+                                                    <span className="badge bg-secondary-subtle text-secondary ms-2">
+                                                        {edificios.length}
+                                                    </span>
                                                 </div>
-                                            ))
-                                        )}
-                                    </div>
+
+                                                <div className="row g-3">
+                                                    {edificios.map(e => {
+                                                        const esNegocio = (e.categoria || '').toLowerCase().includes('negocio');
+                                                        return (
+                                                            <div className="col-12 col-md-6 col-xl-4" key={e.id}>
+                                                                <div className="card h-100 border-0 shadow-sm">
+                                                                    <div className="card-body d-flex flex-column justify-content-between">
+                                                                        <div>
+                                                                            <div className="d-flex justify-content-between align-items-start">
+                                                                                <h6 className="fw-bold mb-1">{e.direccion}</h6>
+                                                                                <button className="btn btn-sm btn-link text-danger p-0" onClick={() => borrarEdificio(e.id)}>
+                                                                                    <i className="bi bi-trash"></i>
+                                                                                </button>
+                                                                            </div>
+                                                                            <span className="badge bg-secondary mb-2">{e.categoria}</span>
+                                                                            {!esNegocio && (
+                                                                                <div className="text-muted small mb-3">
+                                                                                    {e.cantidadPisos ? `${e.cantidadPisos} pisos · ` : ''}
+                                                                                    {e.departamentos?.length || 0} timbres configurados
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+
+                                                                        {!esNegocio && (
+                                                                            <button className="btn btn-outline-primary btn-sm w-100 mt-2" onClick={() => setEdificioSeleccionado(e)}>
+                                                                                <i className="bi bi-grid-3x3-gap me-1"></i> Editar Timbres
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        ))
+                                    )}
                                 </div>
                             </div>
                         ) :
@@ -626,7 +679,6 @@ const GestionEdificios = () => {
                                                     </div>
                                                 )}
                                             </div>
-                                          
                                         </div>
 
                                         {/* Controles de Asignación y Mapa */}
