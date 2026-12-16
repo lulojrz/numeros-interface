@@ -7,7 +7,7 @@ import Loading from './Loading';
 
 const PredicacionTelefonica = ({ defaultTab = 'llamar' }) => {
     const location = useLocation();
-    const { numerosCargados, numerosFiltrados, paginaNumeros, loading, error, setNumero, cargarProductos } = useContext(NumerosContext);
+    const { numerosCargados, loading, error, setNumero, obtenerNumeroAleatorio } = useContext(NumerosContext);
 
     const [tabActiva, setTabActiva] = useState(() => {
         return location.state?.tab || location.state?.activeTab || defaultTab;
@@ -30,11 +30,12 @@ const PredicacionTelefonica = ({ defaultTab = 'llamar' }) => {
         }
     }, [location.state]);
 
+    // Cargar un número aleatorio al entrar a la pestaña 'llamar'
     useEffect(() => {
-        if (tabActiva === 'llamar' && (!numerosCargados || numerosFiltrados || paginaNumeros !== 0)) {
-            cargarProductos(0, false);
+        if (tabActiva === 'llamar' && !numerosCargados && !numeroSeleccionadoId) {
+            obtenerNumeroAleatorio();
         }
-    }, [tabActiva, numerosCargados, numerosFiltrados, paginaNumeros, cargarProductos]);
+    }, [tabActiva, numerosCargados, numeroSeleccionadoId, obtenerNumeroAleatorio]);
 
     // Cargar únicamente el conteo de reservas personales del usuario actual
     useEffect(() => {
@@ -121,12 +122,12 @@ const PredicacionTelefonica = ({ defaultTab = 'llamar' }) => {
                     <div className="text-center mb-4">
                         <h4 className="fw-semibold text-body-secondary">Número a llamar:</h4>
                     </div>
-                    {loading || (!numerosCargados && !error) ? (
+                    {loading || (!numerosCargados && !error && !numeroSeleccionadoId) ? (
                         <Loading />
                     ) : error ? (
                         <div className="alert alert-danger text-center" role="alert">
                             <p>No se pudieron cargar los números telefónicos.</p>
-                            <button className="btn btn-outline-danger" onClick={() => cargarProductos(0)}>
+                            <button className="btn btn-outline-danger" onClick={() => obtenerNumeroAleatorio()}>
                                 Reintentar
                             </button>
                         </div>
@@ -134,7 +135,11 @@ const PredicacionTelefonica = ({ defaultTab = 'llamar' }) => {
                         <Numeros
                             setNumero={setNumero}
                             numeroSeleccionadoId={numeroSeleccionadoId}
-                            onLimpiarSeleccionado={() => setNumeroSeleccionadoId(null)}
+                            onLimpiarSeleccionado={() => {
+                                setNumeroSeleccionadoId(null);
+                                obtenerNumeroAleatorio();
+                            }}
+                            onPedirOtro={obtenerNumeroAleatorio}
                         />
                     )}
                 </div>

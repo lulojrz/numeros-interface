@@ -2,46 +2,77 @@ import React, { useEffect, useState, useContext } from 'react';
 import { NumerosContext } from '../context/NumerosContext';
 import PantallaNumero from './PantallaNumero';
 
-const Numeros = ({ numeroSeleccionadoId, onLimpiarSeleccionado }) => {
+const Numeros = ({ numeroSeleccionadoId, onLimpiarSeleccionado, onPedirOtro }) => {
     const { numeros, setNumero, numero, cambiarEstadoNumero } = useContext(NumerosContext);
     const [objetoActivo, setObjetoActivo] = useState(null);
     const loggedInUsername = localStorage.getItem('usuario');
+    const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
-    const filtrador = numeros.filter((num) => {
-        const isReservedForOther = num.reservado && num.reservadoA?.usuario !== loggedInUsername;
-        return num.contesta === false && num.tocar !== false && !isReservedForOther;
-    }).sort((a, b) => new Date(a.ultimaFecha || 0) - new Date(b.ultimaFecha || 0));
+    const filtrador = numeros
+        .filter((num) => {
+            const isReservedForOther = num.reservado && num.reservadoA?.usuario !== loggedInUsername;
+            return num.contesta === false && num.tocar !== false && !isReservedForOther;
+        })
+        .sort((a, b) => new Date(a.ultimaFecha || 0) - new Date(b.ultimaFecha || 0));
 
     useEffect(() => {
-        // Si viene un número específico seleccionado desde el buscador
+        let activo = true;
+
+        // 1. Si viene un número específico seleccionado desde el buscador
         if (numeroSeleccionadoId) {
-            const encontrado = numeros.find(n => n.id === numeroSeleccionadoId);
-            if (encontrado) {
-                setObjetoActivo(encontrado);
-                setNumero(encontrado.numero);
+            const encontradoEnMemoria = numeros.find((n) => n.id === numeroSeleccionadoId);
+            if (encontradoEnMemoria) {
+                setObjetoActivo(encontradoEnMemoria);
+                setNumero(encontradoEnMemoria.numero);
                 return;
             }
+
+            // Si no está en memoria porque solo cargamos 1 aleatorio, lo pedimos puntual por ID
+            const cargarPorId = async () => {
+                try {
+                    const token = localStorage.getItem('token');
+                    const res = await fetch(`${api}/api/numeros/${numeroSeleccionadoId}`, {
+                        headers: token ? { Authorization: `Bearer ${token}` } : {}
+                    });
+                    if (activo && res.ok) {
+                        const data = await res.json();
+                        setObjetoActivo(data);
+                        setNumero(data.numero);
+                    }
+                } catch (e) {
+                    console.error('Error al cargar número seleccionado:', e);
+                }
+            };
+
+            cargarPorId();
+            return () => {
+                activo = false;
+            };
         }
 
-        // Si no hay número específico, seleccionar entre los pendientes
+        // 2. Si no hay número específico, mostramos el número aleatorio traído del backend
         if (filtrador.length > 0) {
-            const maxIndex = Math.min(15, filtrador.length) - 1;
-            const randomIndex = Math.floor(Math.random() * (maxIndex + 1));
-            setObjetoActivo(filtrador[randomIndex]);
-            setNumero(filtrador[randomIndex]?.numero);
+            setObjetoActivo(filtrador[0]);
+            setNumero(filtrador[0]?.numero);
         } else if (numeros.length > 0) {
             setObjetoActivo(null);
         }
-    }, [numeros, numeroSeleccionadoId]);
+    }, [api, numeros, numeroSeleccionadoId, setNumero]);
 
-    const handleSiguienteAleatorio = () => {
+    const handleSiguienteAleatorio = async () => {
         if (onLimpiarSeleccionado) onLimpiarSeleccionado();
-        if (filtrador.length > 0) {
-            const maxIndex = Math.min(15, filtrador.length) - 1;
-            const randomIndex = Math.floor(Math.random() * (maxIndex + 1));
-            setObjetoActivo(filtrador[randomIndex]);
-            setNumero(filtrador[randomIndex]?.numero);
+        if (onPedirOtro) {
+            await onPedirOtro();
         }
+    };
+
+    // Envuelve cambiarEstadoNumero para que tras registrar la llamada pida otro número nuevo al azar
+    const handleCambiarEstado = async (...args) => {
+        const res = await cambiarEstadoNumero(...args);
+        if (!numeroSeleccionadoId && onPedirOtro) {
+            await onPedirOtro();
+        }
+        return res;
     };
 
     return (
@@ -51,8 +82,8 @@ const Numeros = ({ numeroSeleccionadoId, onLimpiarSeleccionado }) => {
                     <div className="badge bg-primary bg-opacity-10 text-primary border border-primary px-3 py-2 rounded-pill d-inline-flex align-items-center gap-2 shadow-sm">
                         <i className="bi bi-geo-alt-fill"></i>
                         <span>Dirección seleccionada del buscador</span>
-                        <button 
-                            type="button" 
+                        <button
+                            type="button"
                             className="btn btn-sm btn-link text-primary p-0 ms-2 text-decoration-none fw-bold"
                             onClick={handleSiguienteAleatorio}
                             title="Ir a números aleatorios pendientes"
@@ -63,10 +94,11 @@ const Numeros = ({ numeroSeleccionadoId, onLimpiarSeleccionado }) => {
                 </div>
             )}
 
-            <PantallaNumero 
-                numero={numero} 
-                cambiarEstadoNumero={cambiarEstadoNumero} 
-                objeto={objetoActivo || (filtrador.length > 0 ? filtrador[0] : null)} 
+            <PantallaNumero
+                numero={numero}
+                cambiarEstadoNumero={handleCambiarEstado}
+                objeto={objetoActivo || (filtrador.length > 0 ? filtrador[0] : null)}
+                onSiguienteNumero={handleSiguienteAleatorio}
             />
         </>
     );

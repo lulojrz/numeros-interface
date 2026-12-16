@@ -438,11 +438,36 @@ export const NumerosProvider = ({ children }) => {
             cargarProductos(paginaNumerosRef.current);
         }
     };
+    const obtenerNumeroAleatorio = useCallback(async () => {
+    setLoading(true);
+    setError(false);
+    try {
+        const response = await fetchConCsrf(`${api}/api/numeros/aleatorio`);
+
+        // Si el backend devuelve 204 No Content, significa que ya no quedan números disponibles
+        if (response.status === 204) {
+            return null;
+        }
+
+        if (!response.ok) {
+            throw new Error(`No se pudo obtener un número aleatorio (HTTP ${response.status}).`);
+        }
+
+        const numero = await response.json();
+        return numero;
+    } catch (err) {
+        console.error('Error al obtener número aleatorio:', err);
+        setError(true);
+        return null;
+    } finally {
+        setLoading(false);
+    }
+}, [api]);
 
     return (
         <NumerosContext.Provider value={{
             numero, setNumero, actualizarNumero, numeros, setNumeros, numerosCargados, numerosFiltrados, error, loading,
-            paginaNumeros,
+            paginaNumeros, obtenerNumeroAleatorio,
             isAuthenticated, setIsAuth, authReady, authCheckError, reintentarVerificacionSesion,
             limpiarSesionLocal, eliminarNumero, seleccionado, setSeleccionado,
             agregarNumero, cargarProductos, productosFiltrados, busqueda, setBusqueda,
