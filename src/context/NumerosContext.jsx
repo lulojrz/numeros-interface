@@ -15,6 +15,7 @@ export const NumerosProvider = ({ children }) => {
     const [paginaNumeros, setPaginaNumeros] = useState(0)
     const paginaNumerosRef = useRef(0)
     const ultimaVerificacionRef = useRef(0)
+    const aleatorioRequestIdRef = useRef(0)
     const [error, setError] = useState(false)
     const [loading, setLoading] = useState(false)
     const [isAuthenticated, setIsAuth] = useState(false)
@@ -75,7 +76,6 @@ export const NumerosProvider = ({ children }) => {
         let active = true;
 
         const verificarSesion = async () => {
-            // Solo bloquear la interfaz con authReady=false en la carga inicial
             const esCargaInicial = ultimaVerificacionRef.current === 0;
             if (esCargaInicial) {
                 setAuthReady(false);
@@ -145,7 +145,7 @@ export const NumerosProvider = ({ children }) => {
     }, [api, limpiarSesionLocal, sessionCheckAttempt]);
 
     useEffect(() => {
-        const TIEMPO_MINIMO_REVALIDACION_MS = 10 * 60 * 1000; // 10 minutos
+        const TIEMPO_MINIMO_REVALIDACION_MS = 10 * 60 * 1000;
 
         const verificarAlVolver = () => {
             if (document.visibilityState === 'visible' && localStorage.getItem('isAuth') === 'true') {
@@ -252,15 +252,16 @@ export const NumerosProvider = ({ children }) => {
             }
 
             const data = await response.json();
-            if (!Array.isArray(data)) {
+            const lista = Array.isArray(data) ? data : (Array.isArray(data?.content) ? data.content : null);
+            if (!lista) {
                 throw new Error('El backend no devolvió una lista de números válida.');
             }
-            setNumeros(data);
+            setNumeros(lista);
             setNumerosCargados(true);
             setNumerosFiltrados(Boolean(hayFiltros));
             setPaginaNumeros(page);
             paginaNumerosRef.current = page;
-            return data;
+            return lista;
         } catch (error) {
             console.error('Error al cargar los números telefónicos:', error);
             setError(true);
@@ -273,8 +274,49 @@ export const NumerosProvider = ({ children }) => {
         return [];
     }, [api, busqueda, filtroTerritorio, filtroEdificio, filtroReservado, filtroFechaDesde, filtroFechaHasta]);
 
+    const obtenerNumeroAleatorio = useCallback(async () => {
+        const requestId = ++aleatorioRequestIdRef.current;
+        setLoading(true);
+        setError(false);
+        try {
+            const response = await fetchConCsrf(`${api}/api/numeros/aleatorio`);
+            if (requestId !== aleatorioRequestIdRef.current) return null;
+
+            if (response.status === 204) {
+                setNumeros([]);
+                setNumerosCargados(true);
+                setNumerosFiltrados(false);
+                return null;
+            }
+            if (!response.ok) {
+                throw new Error(`No se pudo obtener un número aleatorio (HTTP ${response.status}).`);
+            }
+
+            const data = await response.json();
+            if (requestId !== aleatorioRequestIdRef.current) return null;
+
+            setNumeros(data ? [data] : []);
+            setNumerosCargados(true);
+            setNumerosFiltrados(false);
+            return data;
+        } catch (err) {
+            if (requestId === aleatorioRequestIdRef.current) {
+                console.error('Error al obtener número aleatorio:', err);
+                setError(true);
+                setNumeros([]);
+                setNumerosCargados(false);
+            }
+            return null;
+        } finally {
+            if (requestId === aleatorioRequestIdRef.current) {
+                setLoading(false);
+            }
+        }
+    }, [api]);
+
     useEffect(() => {
         if (!isAuthenticated) {
+            aleatorioRequestIdRef.current += 1;
             setNumeros([]);
             setNumerosCargados(false);
             setNumerosFiltrados(false);
@@ -438,31 +480,6 @@ export const NumerosProvider = ({ children }) => {
             cargarProductos(paginaNumerosRef.current);
         }
     };
-    const obtenerNumeroAleatorio = useCallback(async () => {
-    setLoading(true);
-    setError(false);
-    try {
-        const response = await fetchConCsrf(`${api}/api/numeros/aleatorio`);
-
-        // Si el backend devuelve 204 No Content, significa que ya no quedan números disponibles
-        if (response.status === 204) {
-            return null;
-        }
-
-        if (!response.ok) {
-            throw new Error(`No se pudo obtener un número aleatorio (HTTP ${response.status}).`);
-        }
-
-        const numero = await response.json();
-        return numero;
-    } catch (err) {
-        console.error('Error al obtener número aleatorio:', err);
-        setError(true);
-        return null;
-    } finally {
-        setLoading(false);
-    }
-}, [api]);
 
     return (
         <NumerosContext.Provider value={{

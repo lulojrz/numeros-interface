@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext, useRef } from 'react';
 import { useLocation, Link } from 'react-router-dom';
 import { NumerosContext } from '../context/NumerosContext';
 import Numeros from './Numeros';
@@ -7,13 +7,15 @@ import Loading from './Loading';
 
 const PredicacionTelefonica = ({ defaultTab = 'llamar' }) => {
     const location = useLocation();
-    const { numerosCargados, loading, error, setNumero, obtenerNumeroAleatorio } = useContext(NumerosContext);
+    const { loading, error, setNumero, obtenerNumeroAleatorio } = useContext(NumerosContext);
 
     const [tabActiva, setTabActiva] = useState(() => {
         return location.state?.tab || location.state?.activeTab || defaultTab;
     });
     const [numeroSeleccionadoId, setNumeroSeleccionadoId] = useState(location.state?.numeroId || null);
     const [misReservasCount, setMisReservasCount] = useState(0);
+
+    const inicializadoAleatorioRef = useRef(false);
 
     const loggedInUsername = localStorage.getItem('usuario');
     const api = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
@@ -30,12 +32,17 @@ const PredicacionTelefonica = ({ defaultTab = 'llamar' }) => {
         }
     }, [location.state]);
 
-    // Cargar un número aleatorio al entrar a la pestaña 'llamar'
+    // Cargar un número aleatorio una sola vez al entrar a la pestaña 'llamar' (si no viene un ID puntual)
     useEffect(() => {
-        if (tabActiva === 'llamar' && !numerosCargados && !numeroSeleccionadoId) {
+        if (tabActiva !== 'llamar') {
+            inicializadoAleatorioRef.current = false;
+            return;
+        }
+        if (!numeroSeleccionadoId && !inicializadoAleatorioRef.current) {
+            inicializadoAleatorioRef.current = true;
             obtenerNumeroAleatorio();
         }
-    }, [tabActiva, numerosCargados, numeroSeleccionadoId, obtenerNumeroAleatorio]);
+    }, [tabActiva, numeroSeleccionadoId, obtenerNumeroAleatorio]);
 
     // Cargar únicamente el conteo de reservas personales del usuario actual
     useEffect(() => {
@@ -44,7 +51,13 @@ const PredicacionTelefonica = ({ defaultTab = 'llamar' }) => {
 
         const cargarMisReservas = async () => {
             try {
-                const res = await fetch(`${api}/api/numeros/mis-reservas?usuario=${encodeURIComponent(loggedInUsername)}`);
+                const token = localStorage.getItem('token');
+                const res = await fetch(
+                    `${api}/api/numeros/mis-reservas?usuario=${encodeURIComponent(loggedInUsername)}`,
+                    {
+                        headers: token ? { Authorization: `Bearer ${token}` } : {}
+                    }
+                );
                 if (activo && res.ok) {
                     const reservas = await res.json();
                     setMisReservasCount(Array.isArray(reservas) ? reservas.length : 0);
@@ -122,12 +135,18 @@ const PredicacionTelefonica = ({ defaultTab = 'llamar' }) => {
                     <div className="text-center mb-4">
                         <h4 className="fw-semibold text-body-secondary">Número a llamar:</h4>
                     </div>
-                    {loading || (!numerosCargados && !error && !numeroSeleccionadoId) ? (
+                    {loading ? (
                         <Loading />
                     ) : error ? (
                         <div className="alert alert-danger text-center" role="alert">
                             <p>No se pudieron cargar los números telefónicos.</p>
-                            <button className="btn btn-outline-danger" onClick={() => obtenerNumeroAleatorio()}>
+                            <button
+                                className="btn btn-outline-danger"
+                                onClick={() => {
+                                    inicializadoAleatorioRef.current = true;
+                                    obtenerNumeroAleatorio();
+                                }}
+                            >
                                 Reintentar
                             </button>
                         </div>
@@ -137,6 +156,7 @@ const PredicacionTelefonica = ({ defaultTab = 'llamar' }) => {
                             numeroSeleccionadoId={numeroSeleccionadoId}
                             onLimpiarSeleccionado={() => {
                                 setNumeroSeleccionadoId(null);
+                                inicializadoAleatorioRef.current = true;
                                 obtenerNumeroAleatorio();
                             }}
                             onPedirOtro={obtenerNumeroAleatorio}
