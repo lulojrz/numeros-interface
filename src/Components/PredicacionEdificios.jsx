@@ -69,6 +69,11 @@ const PredicacionEdificios = () => {
         const num = parseInt(p.replace(/\D/g, ''), 10);
         return Number.isNaN(num) ? 999 : num;
     };
+     const esEncargado = (dpto) => {
+        const letra = String(dpto?.letra || '').trim().toUpperCase();
+        const piso = String(dpto?.piso || '').trim().toUpperCase();
+        return letra.includes('ENC') || piso.includes('ENC') || letra.includes('PORTER');
+    };
 
     const ordenarPortero = (a, b) => {
         // 1. Siempre poner ENC / Portería primero
@@ -87,11 +92,7 @@ const PredicacionEdificios = () => {
             sensitivity: 'base'
         });
     };
-    const esEncargado = (dpto) => {
-        const letra = String(dpto?.letra || '').trim().toUpperCase();
-        const piso = String(dpto?.piso || '').trim().toUpperCase();
-        return letra.includes('ENC') || piso.includes('ENC') || letra.includes('PORTER');
-    };
+   
 
     const slugCalle = (calle) => `calle-${String(calle).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 
