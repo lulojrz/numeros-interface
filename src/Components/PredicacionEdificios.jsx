@@ -71,12 +71,26 @@ const PredicacionEdificios = () => {
     };
 
     const ordenarPortero = (a, b) => {
+        // 1. Siempre poner ENC / Portería primero
+        const aEnc = esEncargado(a);
+        const bEnc = esEncargado(b);
+        if (aEnc && !bEnc) return -1;
+        if (!aEnc && bEnc) return 1;
+
+        // 2. Ordenar por piso: SS (-1) -> PB/0 (0) -> 1 -> 2 -> 3...
         const diffPiso = pesoPiso(a.piso) - pesoPiso(b.piso);
         if (diffPiso !== 0) return diffPiso;
+
+        // 3. Ordenar por letra/número de dpto (A, B, C... o 1, 2, 10...)
         return String(a.letra || '').localeCompare(String(b.letra || ''), 'es', {
             numeric: true,
             sensitivity: 'base'
         });
+    };
+    const esEncargado = (dpto) => {
+        const letra = String(dpto?.letra || '').trim().toUpperCase();
+        const piso = String(dpto?.piso || '').trim().toUpperCase();
+        return letra.includes('ENC') || piso.includes('ENC') || letra.includes('PORTER');
     };
 
     const slugCalle = (calle) => `calle-${String(calle).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
