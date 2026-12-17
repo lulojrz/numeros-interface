@@ -7,14 +7,19 @@ import { fetchConCsrf } from '../utils/csrf';
 import { TAMANO_PAGINA_TERRITORIOS, traerPaginaTerritorios } from '../utils/territorios';
 
 
-const DptoButton = ({ dpto, btnClass, icon, abrirMenuDpto }) => {
+const DptoButton = ({ dpto, btnClass, icon, abrirMenuDpto, guardando }) => {
     return (
         <div className="col-4 col-sm-3 col-md-2">
             <button
-                className={`btn w-100 py-3 ${btnClass} d-flex flex-column align-items-center justify-content-center h-100`}
+                className={`btn w-100 py-3 ${btnClass} d-flex flex-column align-items-center justify-content-center h-100 position-relative`}
                 onClick={() => abrirMenuDpto(dpto)}
+                disabled={guardando}
             >
-                <i className={`bi ${icon} fs-4 mb-1`}></i>
+                {guardando ? (
+                    <span className="spinner-border spinner-border-sm mb-1" role="status" aria-hidden="true"></span>
+                ) : (
+                    <i className={`bi ${icon} fs-4 mb-1`}></i>
+                )}
                 <span className="fw-bold" style={{ fontSize: '0.9rem' }}>{dpto.piso}-{dpto.letra}</span>
                 {dpto.estado && dpto.estado !== 'No visitado' && dpto.tocar && (
                     <span style={{ fontSize: '0.65rem' }} className="mt-1 text-truncate w-100">{dpto.estado}</span>
@@ -39,7 +44,7 @@ const PredicacionEdificios = () => {
     const [hayMasTerritorios, setHayMasTerritorios] = useState(false);
 
     // Rutas de navegación
-    const [vistaActual, setVistaActual] = useState('territorios'); // territorios, manzanas, edificios, portero
+    const [vistaActual, setVistaActual] = useState('territorios'); // territorios, manzanas, edificios, portero, estadisticas
     const [territorioSel, setTerritorioSel] = useState(null);
     const [manzanaSel, setManzanaSel] = useState(null);
     const [edificioSel, setEdificioSel] = useState(null);
@@ -47,6 +52,10 @@ const PredicacionEdificios = () => {
     const [busquedaVistaTerritorios, setBusquedaVistaTerritorios] = useState('');
     const [paginaLocal, setPaginaLocal] = useState(0);
     const POR_PAGINA = 12;
+
+    // Estados UX nuevos
+    const [soloPendientes, setSoloPendientes] = useState(false);
+    const [guardandoDptoId, setGuardandoDptoId] = useState(null);
 
     const api = import.meta.env.VITE_API_URL;
     const Toast = Swal.mixin({
@@ -62,16 +71,21 @@ const PredicacionEdificios = () => {
     };
 
     const ordenarPortero = (a, b) => {
-        // 1. Ordenar por piso: PB (0) -> 1 -> 2 -> ... -> 10
-        // (Si prefieres pisos altos arriba como un portero real, cambia (pisoA - pisoB) por (pisoB - pisoA))
         const diffPiso = pesoPiso(a.piso) - pesoPiso(b.piso);
         if (diffPiso !== 0) return diffPiso;
-
-        // 2. Ordenar por letra/número de dpto con orden natural (A, B, C o 1, 2, 10)
         return String(a.letra || '').localeCompare(String(b.letra || ''), 'es', {
             numeric: true,
             sensitivity: 'base'
         });
+    };
+
+    const slugCalle = (calle) => `calle-${String(calle).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+
+    const scrollACalle = (calle) => {
+        const el = document.getElementById(slugCalle(calle));
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
     };
 
     const cargarPaginaTerritorios = useCallback(async (pagina, mostrarCarga = true) => {
@@ -158,9 +172,32 @@ const PredicacionEdificios = () => {
     }, [hayMasTerritorios, location, navigate, paginaTerritorios, paginaTerritoriosCargada, territorios]);
 
     // Funciones de navegación
-    const irAManzanas = (t) => { setTerritorioSel(t); setVistaActual('manzanas'); };
-    const irAEdificios = (m) => { setManzanaSel(m); setVistaActual('edificios'); };
-    const irAPortero = (e) => { setEdificioSel(e); setVistaActual('portero'); };
+    const irAManzanas = (t) => {
+        setTerritorioSel(t);
+        setVistaActual('manzanas');
+    };
+    const irAEdificios = (m) => {
+        setManzanaSel(m);
+        setVistaActual('edificios');
+    };
+    const irAPortero = async (e) => {
+        const esNoTocar = e.noTocar === true || e.tocar === false || e.categoria?.toLowerCase() === 'no tocar';
+        if (esNoTocar) {
+            const { isConfirmed } = await Swal.fire({
+                icon: 'warning',
+                title: 'Edificio marcado como NO TOCAR',
+                text: `${e.direccion} está marcado para no tocar. ¿Seguro que quieres abrir el portero igual?`,
+                showCancelButton: true,
+                confirmButtonText: 'Sí, abrir igual',
+                cancelButtonText: 'Cancelar',
+                confirmButtonColor: '#dc3545'
+            });
+            if (!isConfirmed) return;
+        }
+        setSoloPendientes(false);
+        setEdificioSel(e);
+        setVistaActual('portero');
+    };
     const volver = () => {
         if (vistaActual === 'portero') setVistaActual('edificios');
         else if (vistaActual === 'edificios') setVistaActual('manzanas');
@@ -168,18 +205,43 @@ const PredicacionEdificios = () => {
         else if (vistaActual === 'estadisticas') setVistaActual('territorios');
     };
 
-    // Actualizar un departamento
+    // Helper para actualizar un dpto en el estado local de forma optimista
+    const aplicarDptoEnEstado = (territoriosPrev, dptoActualizado) => {
+        return territoriosPrev.map(t => {
+            if (!t.manzanas) return t;
+            return {
+                ...t,
+                manzanas: t.manzanas.map(m => {
+                    if (!m.edificios) return m;
+                    return {
+                        ...m,
+                        edificios: m.edificios.map(ed => {
+                            if (!ed.departamentos) return ed;
+                            const existe = ed.departamentos.some(d => d.id === dptoActualizado.id);
+                            if (!existe) return ed;
+                            return {
+                                ...ed,
+                                departamentos: ed.departamentos.map(d =>
+                                    d.id === dptoActualizado.id ? { ...d, ...dptoActualizado } : d
+                                )
+                            };
+                        })
+                    };
+                })
+            };
+        });
+    };
+
+    // Actualizar un departamento (optimista + spinner discreto en botón)
     const actualizarDpto = async (dpto, nuevoEstado, nuevoTocar, observacionesExtra = null) => {
         const fechaStr = new Date().toLocaleDateString();
         let nuevoHistorial = dpto.historial || '';
-        // Agregar al historial si cambió el estado o es un registro explícito
         if (nuevoEstado !== 'No visitado') {
             const entry = `${fechaStr}: ${nuevoEstado}`;
             let lineas = nuevoHistorial.split('\n').filter(l => l.trim() !== '');
-            // Evitar duplicados del mismo día con el mismo estado
             if (lineas.length === 0 || lineas[lineas.length - 1] !== entry) {
                 lineas.push(entry);
-                if (lineas.length > 6) lineas = lineas.slice(lineas.length - 6); // Mantener últimos 6
+                if (lineas.length > 6) lineas = lineas.slice(lineas.length - 6);
                 nuevoHistorial = lineas.join('\n');
             }
         }
@@ -193,6 +255,11 @@ const PredicacionEdificios = () => {
         };
         if (observacionesExtra !== null) updated.observaciones = observacionesExtra;
 
+        // 1. Actualización optimista inmediata (no pierde el scroll)
+        const snapshotPrevio = territorios;
+        setGuardandoDptoId(dpto.id);
+        setTerritorios(prev => aplicarDptoEnEstado(prev, updated));
+
         try {
             const res = await fetchConCsrf(`${api}/departamentos/editar/${dpto.id}`, {
                 method: 'PUT',
@@ -202,11 +269,15 @@ const PredicacionEdificios = () => {
             });
             if (res.ok) {
                 Toast.fire({ icon: 'success', title: 'Guardado' });
-                // Refetch silencioso para actualizar en pantalla
-                await cargarPaginaTerritorios(paginaTerritorios, false);
+            } else {
+                throw new Error('Error en respuesta del servidor');
             }
         } catch {
+            // Revertir si falla el guardado
+            setTerritorios(snapshotPrevio);
             Toast.fire({ icon: 'error', title: 'Error al guardar' });
+        } finally {
+            setGuardandoDptoId(null);
         }
     };
 
@@ -215,9 +286,17 @@ const PredicacionEdificios = () => {
             ? dpto.historial.split('\n').map(l => `<div><i class="bi bi-clock-history me-1"></i> ${l}</div>`).join('')
             : '<em>No hay visitas previas.</em>';
 
+        const obsHtml = dpto.observaciones
+            ? `<div class="mb-2 text-start small p-2 bg-warning-subtle text-warning-emphasis rounded border border-warning-subtle">
+                    <strong><i class="bi bi-journal-text me-1"></i>Observaciones:</strong><br/>
+                    ${dpto.observaciones}
+               </div>`
+            : '';
+
         Swal.fire({
             title: `Timbre ${dpto.piso}-${dpto.letra}`,
             html: `
+                ${obsHtml}
                 <div class="mb-3 text-start small text-body-secondary p-2 bg-body-tertiary rounded border" style="max-height: 100px; overflow-y: auto;">
                     <strong class="text-body">Historial de Visitas:</strong><br/>
                     ${historialHtml}
@@ -225,9 +304,8 @@ const PredicacionEdificios = () => {
                 <div class="d-grid gap-2">
                     <button id="btn-revisita" class="btn btn-info text-white fw-bold"><i class="bi bi-star-fill text-warning me-1"></i>Revisita</button>
                     <button id="btn-atendio" class="btn btn-success fw-bold">Atendió</button>
-                    <button id="btn-noencasa" class="btn btn-warning fw-bold">No Atendio</button>
-
-                      <button id="btn-novisitado" class="btn btn-outline-secondary fw-bold">Restablecer (No visitado)</button>
+                    <button id="btn-noencasa" class="btn btn-warning fw-bold">No Atendió</button>
+                    <button id="btn-novisitado" class="btn btn-outline-secondary fw-bold">Restablecer (No visitado)</button>
                     <hr/>
                     <button id="btn-notocar" class="btn ${dpto.tocar ? 'btn-danger' : 'btn-outline-danger'} fw-bold">
                         <i class="bi bi-slash-circle me-1"></i> ${dpto.tocar ? 'Marcar como NO TOCAR' : 'Volver a TOCAR'}
@@ -242,6 +320,7 @@ const PredicacionEdificios = () => {
                     const { value: obs } = await Swal.fire({
                         title: 'Observaciones de la Revisita',
                         input: 'textarea',
+                        inputValue: dpto.observaciones || '',
                         inputPlaceholder: 'Ej: Se llama Juan, dejamos la Atalaya...',
                         showCancelButton: true,
                         confirmButtonText: 'Guardar',
@@ -249,7 +328,6 @@ const PredicacionEdificios = () => {
                     });
                     if (obs !== undefined) {
                         const usuarioId = localStorage.getItem('usuarioId');
-                        // Para revisita pasamos también publicador
                         const updated = { ...dpto, publicador: { id: usuarioId } };
                         actualizarDpto(updated, 'Revisita', dpto.tocar, obs);
                     }
@@ -298,22 +376,48 @@ const PredicacionEdificios = () => {
                 )}
             </div>
 
-            {/* BREADCRUMBS */}
-            {vistaActual !== 'territorios' && (
+            {/* BREADCRUMB CLICKEABLE */}
+            {vistaActual !== 'territorios' && vistaActual !== 'estadisticas' && (
                 <div className="mb-3 d-flex align-items-center bg-body p-2 rounded shadow-sm border">
-                    <button className="btn btn-sm btn-light rounded-circle me-2" onClick={volver}><i className="bi bi-arrow-left"></i></button>
-                    <div className="text-muted small fw-semibold overflow-hidden text-truncate">
-                        Territorio {tActual?.numero}
-                        {vistaActual !== 'manzanas' && ` > ${mActual?.nombre}`}
-                        {vistaActual === 'portero' && ` > ${eActual?.direccion}`}
+                    <button className="btn btn-sm btn-light rounded-circle me-2 flex-shrink-0" onClick={volver}>
+                        <i className="bi bi-arrow-left"></i>
+                    </button>
+                    <div className="d-flex align-items-center flex-wrap gap-1 small fw-semibold overflow-hidden">
+                        <button
+                            type="button"
+                            className={`btn btn-link btn-sm p-0 text-decoration-none fw-semibold ${vistaActual === 'manzanas' ? 'text-body disabled' : 'text-primary'}`}
+                            onClick={() => vistaActual !== 'manzanas' && setVistaActual('manzanas')}
+                        >
+                            Territorio {tActual?.numero}
+                        </button>
+
+                        {vistaActual !== 'manzanas' && (
+                            <>
+                                <i className="bi bi-chevron-right text-muted" style={{ fontSize: '0.7rem' }}></i>
+                                <button
+                                    type="button"
+                                    className={`btn btn-link btn-sm p-0 text-decoration-none fw-semibold ${vistaActual === 'edificios' ? 'text-body disabled' : 'text-primary'}`}
+                                    onClick={() => vistaActual !== 'edificios' && setVistaActual('edificios')}
+                                >
+                                    {mActual?.nombre}
+                                </button>
+                            </>
+                        )}
+
+                        {vistaActual === 'portero' && (
+                            <>
+                                <i className="bi bi-chevron-right text-muted" style={{ fontSize: '0.7rem' }}></i>
+                                <span className="text-body text-truncate">{eActual?.direccion}</span>
+                            </>
+                        )}
                     </div>
                 </div>
             )}
+
             {/* VISTA 1: TERRITORIOS */}
             {vistaActual === 'territorios' && (() => {
                 const hoy = new Date();
 
-                // 1. Filtrado solo por buscador en memoria
                 const territoriosFiltrados = territorios.filter(t => {
                     if (!busquedaVistaTerritorios.trim()) return true;
                     const q = busquedaVistaTerritorios.toLowerCase();
@@ -324,7 +428,6 @@ const PredicacionEdificios = () => {
                     return String(t.numero).toLowerCase().includes(q) || nombreAsignado.includes(q);
                 });
 
-                // 2. Paginación en memoria (de a 12 tarjetas)
                 const totalPaginas = Math.max(1, Math.ceil(territoriosFiltrados.length / POR_PAGINA));
                 const paginaSegura = Math.min(paginaLocal, totalPaginas - 1);
                 const territoriosPaginados = territoriosFiltrados.slice(
@@ -334,7 +437,6 @@ const PredicacionEdificios = () => {
 
                 return (
                     <>
-                        {/* BUSCADOR */}
                         {territorios.length > 0 && (
                             <div className="row mb-3">
                                 <div className="col-12 col-md-6 col-lg-4">
@@ -369,7 +471,6 @@ const PredicacionEdificios = () => {
                             </div>
                         )}
 
-                        {/* GRILLA DE TARJETAS */}
                         <div className="row g-3">
                             {territoriosPaginados.length === 0 ? (
                                 <div className="col-12 text-center text-muted py-5">
@@ -441,7 +542,6 @@ const PredicacionEdificios = () => {
                             )}
                         </div>
 
-                        {/* PAGINACIÓN INSTANTÁNEA EN MEMORIA */}
                         {totalPaginas > 1 && (
                             <div className="d-flex justify-content-center align-items-center gap-3 mt-4">
                                 <button
@@ -473,11 +573,6 @@ const PredicacionEdificios = () => {
                 );
             })()}
 
-
-
-
-
-
             {/* VISTA 2: MANZANAS */}
             {
                 vistaActual === 'manzanas' && tActual && (
@@ -499,7 +594,11 @@ const PredicacionEdificios = () => {
                                             <div className="d-flex justify-content-between">
                                                 <h5 className="fw-bold text-primary">
                                                     {m.nombre}
-                                                    {m.completada && <span className="ms-2 badge bg-success align-middle" style={{ fontSize: '0.6rem' }}>COMPLETADA ${m.ultima_fecha_trabajada}</span>}
+                                                    {m.completada && (
+                                                        <span className="ms-2 badge bg-success align-middle" style={{ fontSize: '0.6rem' }}>
+                                                            COMPLETADA {m.ultimaFechaTrabajada ? new Date(m.ultimaFechaTrabajada).toLocaleDateString() : ''}
+                                                        </span>
+                                                    )}
                                                 </h5>
                                                 <i className="bi bi-chevron-right text-muted"></i>
                                             </div>
@@ -552,183 +651,262 @@ const PredicacionEdificios = () => {
             }
 
             {/* VISTA 3: EDIFICIOS */}
-{
-    vistaActual === 'edificios' && mActual && (() => {
-        const edificiosPorCalle = mActual.edificios
-            ? Object.entries(
-                mActual.edificios.reduce((grupos, edificio) => {
-                    const dir = (edificio.direccion || '').trim();
-                    const match = dir.match(/^(.*?)\s+(\d+.*)$/);
-                    const calle = match ? match[1] : 'Otras direcciones';
-                    if (!grupos[calle]) grupos[calle] = [];
-                    grupos[calle].push(edificio);
-                    return grupos;
-                }, {})
-            ).map(([calle, lista]) => ({
-                calle,
-                edificios: [...lista].sort((a, b) =>
-                    (a.direccion || '').localeCompare(b.direccion || '', 'es', { numeric: true })
-                )
-            }))
-            : [];
+            {
+                vistaActual === 'edificios' && mActual && (() => {
+                    const edificiosPorCalle = mActual.edificios
+                        ? Object.entries(
+                            mActual.edificios.reduce((grupos, edificio) => {
+                                const dir = (edificio.direccion || '').trim();
+                                const match = dir.match(/^(.*?)\s+(\d+.*)$/);
+                                const calle = match ? match[1] : 'Otras direcciones';
+                                if (!grupos[calle]) grupos[calle] = [];
+                                grupos[calle].push(edificio);
+                                return grupos;
+                            }, {})
+                        ).map(([calle, lista]) => ({
+                            calle,
+                            edificios: [...lista].sort((a, b) =>
+                                (a.direccion || '').localeCompare(b.direccion || '', 'es', { numeric: true })
+                            )
+                        }))
+                        : [];
 
-        return (
-            <div className="row g-3">
-                {!isPublicador && (
-                    <div className="col-12 mb-2 d-flex justify-content-end">
-                        <button
-                            className={`btn ${mActual.completada ? 'btn-outline-success bg-body' : 'btn-success text-white'} fw-bold shadow-sm rounded-pill px-4`}
-                            onClick={async () => {
-                                const nuevoEstado = !mActual.completada;
-                                try {
-                                    const res = await fetchConCsrf(`${api}/manzanas/editar/${mActual.id}`, {
-                                        method: 'PUT',
-                                        headers: { 'Content-Type': 'application/json' },
-                                        credentials: 'include',
-                                        body: JSON.stringify({
-                                            ...mActual,
-                                            completada: nuevoEstado,
-                                            ultimaFechaTrabajada: nuevoEstado ? new Date().toISOString() : null
-                                        })
-                                    });
-                                    if (res.ok) {
-                                        Toast.fire({ icon: 'success', title: nuevoEstado ? 'Manzana completada' : 'Manzana reabierta' });
-                                        const territoriosActualizados = await cargarPaginaTerritorios(paginaTerritorios, false);
-                                        const tNew = territoriosActualizados.find(t => t.id === tActual.id);
-                                        if (tNew) {
-                                            const mNew = tNew.manzanas.find(m => m.id === mActual.id);
-                                            if (mNew) setManzanaSel(mNew);
-                                        }
-                                    }
-                                } catch {
-                                    Toast.fire({ icon: 'error', title: 'Error al actualizar manzana' });
-                                }
-                            }}
-                        >
-                            {mActual.completada ? (
-                                <><i className="bi bi-check-circle-fill me-2"></i>Manzana Completada</>
-                            ) : (
-                                <><i className="bi bi-check-circle me-2"></i>Marcar Manzana como Terminada</>
+                    return (
+                        <div className="row g-3">
+                            {!isPublicador && (
+                                <div className="col-12 d-flex justify-content-end">
+                                    <button
+                                        className={`btn ${mActual.completada ? 'btn-outline-success bg-body' : 'btn-success text-white'} fw-bold shadow-sm rounded-pill px-4`}
+                                        onClick={async () => {
+                                            const nuevoEstado = !mActual.completada;
+                                            try {
+                                                const res = await fetchConCsrf(`${api}/manzanas/editar/${mActual.id}`, {
+                                                    method: 'PUT',
+                                                    headers: { 'Content-Type': 'application/json' },
+                                                    credentials: 'include',
+                                                    body: JSON.stringify({
+                                                        ...mActual,
+                                                        completada: nuevoEstado,
+                                                        ultimaFechaTrabajada: nuevoEstado ? new Date().toISOString() : null
+                                                    })
+                                                });
+                                                if (res.ok) {
+                                                    Toast.fire({ icon: 'success', title: nuevoEstado ? 'Manzana completada' : 'Manzana reabierta' });
+                                                    const territoriosActualizados = await cargarPaginaTerritorios(paginaTerritorios, false);
+                                                    const tNew = territoriosActualizados.find(t => t.id === tActual.id);
+                                                    if (tNew) {
+                                                        const mNew = tNew.manzanas.find(m => m.id === mActual.id);
+                                                        if (mNew) setManzanaSel(mNew);
+                                                    }
+                                                }
+                                            } catch {
+                                                Toast.fire({ icon: 'error', title: 'Error al actualizar manzana' });
+                                            }
+                                        }}
+                                    >
+                                        {mActual.completada ? (
+                                            <><i className="bi bi-check-circle-fill me-2"></i>Manzana Completada</>
+                                        ) : (
+                                            <><i className="bi bi-check-circle me-2"></i>Marcar Manzana como Terminada</>
+                                        )}
+                                    </button>
+                                </div>
                             )}
-                        </button>
-                    </div>
-                )}
 
-                {edificiosPorCalle.length === 0 ? (
-                    <div className="col-12 text-center text-muted py-5">Esta manzana no tiene edificios.</div>
-                ) : (
-                    edificiosPorCalle.map(({ calle, edificios }) => (
-                        <div className="col-12 mb-3" key={calle}>
-                            <div className="d-flex align-items-center mb-2 pb-1 border-bottom">
-                                <h6 className="fw-bold text-uppercase text-secondary m-0">
-                                    <i className="bi bi-signpost-split me-2 text-primary"></i>
-                                    {calle}
-                                </h6>
-                                <span className="badge bg-secondary-subtle text-secondary ms-2">
-                                    {edificios.length}
-                                </span>
-                            </div>
-
-                            <div className="row g-3">
-                                {edificios.map(e => {
-                                    const esNegocio = (e.categoria || '').toLowerCase().includes('negocio');
-                                    const total = e.departamentos?.length || 0;
-                                    const trabajados = e.departamentos?.filter(d => d.estado && d.estado !== 'No visitado').length || 0;
-                                    const efectivos = e.departamentos?.filter(d => d.estado === 'Atendió').length || 0;
-                                    const progreso = total === 0 ? 0 : Math.round((trabajados / total) * 100);
-                                    const efectividad = total === 0 ? 0 : Math.round((efectivos / total) * 100);
-                                    const esNoTocar = e.noTocar === true || e.tocar === false || e.categoria?.toLowerCase() === 'no tocar';
-
-                                    return (
-                                        <div className="col-12 col-lg-6" key={e.id}>
-                                            <div
-                                                className={`card h-100 shadow-sm ${esNoTocar ? 'border-0 border-start border-danger border-4' : 'border-0'}`}
-                                                onClick={() => !esNegocio && irAPortero(e)}
-                                                style={{ cursor: esNegocio ? 'default' : 'pointer' }}
+                            {/* STICKY BAR: Pills / Anclas por calle */}
+                            {edificiosPorCalle.length > 1 && (
+                                <div className="col-12 sticky-top pt-2 pb-2" style={{ zIndex: 100, backgroundColor: 'var(--bs-body-bg)' }}>
+                                    <div className="d-flex gap-2 overflow-x-auto pb-1" style={{ scrollbarWidth: 'none' }}>
+                                        {edificiosPorCalle.map(({ calle, edificios }) => (
+                                            <button
+                                                key={calle}
+                                                type="button"
+                                                className="btn btn-sm btn-outline-primary rounded-pill flex-shrink-0 fw-semibold shadow-sm"
+                                                onClick={() => scrollACalle(calle)}
                                             >
-                                                <div className="card-body">
-                                                    <div className="d-flex justify-content-between align-items-start gap-2 mb-2">
-                                                        <h5 className="fw-bold m-0">{e.direccion}</h5>
-                                                        <div className="d-flex flex-wrap justify-content-end gap-1">
-                                                            {esNoTocar && (
-                                                                <span className="badge bg-danger">
-                                                                    <i className="bi bi-slash-circle-fill me-1"></i>NO TOCAR
-                                                                </span>
-                                                            )}
-                                                            {e.categoria && e.categoria.toLowerCase() !== 'no tocar' && (
-                                                                <span className="badge bg-secondary">{e.categoria}</span>
-                                                            )}
+                                                {calle} <span className="badge bg-primary-subtle text-primary-emphasis ms-1">{edificios.length}</span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {edificiosPorCalle.length === 0 ? (
+                                <div className="col-12 text-center text-muted py-5">Esta manzana no tiene edificios.</div>
+                            ) : (
+                                edificiosPorCalle.map(({ calle, edificios }) => (
+                                    <div
+                                        className="col-12 mb-3"
+                                        key={calle}
+                                        id={slugCalle(calle)}
+                                        style={{ scrollMarginTop: '72px' }}
+                                    >
+                                        <div className="d-flex align-items-center mb-2 pb-1 border-bottom">
+                                            <h6 className="fw-bold text-uppercase text-secondary m-0">
+                                                <i className="bi bi-signpost-split me-2 text-primary"></i>
+                                                {calle}
+                                            </h6>
+                                            <span className="badge bg-secondary-subtle text-secondary ms-2">
+                                                {edificios.length}
+                                            </span>
+                                        </div>
+
+                                        <div className="row g-3">
+                                            {edificios.map(e => {
+                                                const esNegocio = (e.categoria || '').toLowerCase().includes('negocio');
+                                                const total = e.departamentos?.length || 0;
+                                                const trabajados = e.departamentos?.filter(d => d.estado && d.estado !== 'No visitado').length || 0;
+                                                const efectivos = e.departamentos?.filter(d => d.estado === 'Atendió').length || 0;
+                                                const progreso = total === 0 ? 0 : Math.round((trabajados / total) * 100);
+                                                const efectividad = total === 0 ? 0 : Math.round((efectivos / total) * 100);
+                                                const esNoTocar = e.noTocar === true || e.tocar === false || e.categoria?.toLowerCase() === 'no tocar';
+
+                                                return (
+                                                    <div className="col-12 col-lg-6" key={e.id}>
+                                                        <div
+                                                            className={`card h-100 shadow-sm ${esNoTocar ? 'border-0 border-start border-danger border-4' : 'border-0'}`}
+                                                            onClick={() => !esNegocio && irAPortero(e)}
+                                                            style={{ cursor: esNegocio ? 'default' : 'pointer' }}
+                                                        >
+                                                            <div className="card-body">
+                                                                <div className="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                                                    <h5 className="fw-bold m-0">{e.direccion}</h5>
+                                                                    <div className="d-flex flex-wrap justify-content-end gap-1">
+                                                                        {esNoTocar && (
+                                                                            <span className="badge bg-danger">
+                                                                                <i className="bi bi-slash-circle-fill me-1"></i>NO TOCAR
+                                                                            </span>
+                                                                        )}
+                                                                        {e.categoria && e.categoria.toLowerCase() !== 'no tocar' && (
+                                                                            <span className="badge bg-secondary">{e.categoria}</span>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+
+                                                                {esNegocio ? (
+                                                                    <div className="text-muted small">
+                                                                        <i className="bi bi-shop me-1"></i> Sin timbres / departamentos
+                                                                    </div>
+                                                                ) : (
+                                                                    <>
+                                                                        <div className="text-muted small mb-3">
+                                                                            <i className="bi bi-bell me-1"></i> {total} timbres en total
+                                                                        </div>
+                                                                        <div className="progress" style={{ height: '8px' }}>
+                                                                            <div className="progress-bar bg-success" style={{ width: `${progreso}%` }}></div>
+                                                                        </div>
+                                                                        <div className="d-flex justify-content-between small fw-bold mt-2">
+                                                                            <span className="text-warning text-darken"><i className="bi bi-star-fill me-1"></i>{efectividad}% Efectividad</span>
+                                                                            <span className="text-success">{progreso}% Cubierto</span>
+                                                                        </div>
+                                                                    </>
+                                                                )}
+                                                            </div>
                                                         </div>
                                                     </div>
-
-                                                    {esNegocio ? (
-                                                        <div className="text-muted small">
-                                                            <i className="bi bi-shop me-1"></i> Sin timbres / departamentos
-                                                        </div>
-                                                    ) : (
-                                                        <>
-                                                            <div className="text-muted small mb-3">
-                                                                <i className="bi bi-bell me-1"></i> {total} timbres en total
-                                                            </div>
-                                                            <div className="progress" style={{ height: '8px' }}>
-                                                                <div className="progress-bar bg-success" style={{ width: `${progreso}%` }}></div>
-                                                            </div>
-                                                            <div className="d-flex justify-content-between small fw-bold mt-2">
-                                                                <span className="text-warning text-darken"><i className="bi bi-star-fill me-1"></i>{efectividad}% Efectividad</span>
-                                                                <span className="text-success">{progreso}% Cubierto</span>
-                                                            </div>
-                                                        </>
-                                                    )}
-                                                </div>
-                                            </div>
+                                                );
+                                            })}
                                         </div>
-                                    );
-                                })}
-                            </div>
+                                    </div>
+                                ))
+                            )}
                         </div>
-                    ))
-                )}
-            </div>
-        );
-    })()
-}
-
+                    );
+                })()
+            }
 
             {/* VISTA 4: PORTERO ELÉCTRICO */}
             {
-                vistaActual === 'portero' && eActual && (
-                    <div className="card border-0 shadow-sm bg-body-tertiary">
-                        <div className="card-body">
-                            <div className="alert alert-info text-center fw-bold shadow-sm">
-                                <i className="bi bi-door-open me-2"></i> Portero Eléctrico de {eActual.direccion}
-                            </div>
+                vistaActual === 'portero' && eActual && (() => {
+                    const todosDptos = [...(eActual.departamentos || [])].sort(ordenarPortero);
+                    const esEdificioNoTocar = eActual.noTocar === true || eActual.tocar === false || eActual.categoria?.toLowerCase() === 'no tocar';
 
-                            <div className="row g-2 justify-content-center mt-4">
-                                {[...(eActual.departamentos || [])]
-                                    .sort(ordenarPortero)
-                                    .map(dpto => {
-                                        let btnClass = "btn-light border shadow-sm";
-                                        let icon = "bi-bell";
-                                        if (!dpto.tocar) {
-                                            btnClass = "btn-danger text-white shadow";
-                                            icon = "bi-slash-circle";
-                                        } else if (dpto.estado === 'Atendió') {
-                                            btnClass = "btn-success text-white shadow-sm";
-                                            icon = "bi-check-circle";
-                                        } else if (dpto.estado === 'Revisita') {
-                                            btnClass = "btn-warning text-dark shadow-sm";
-                                            icon = "bi-arrow-repeat";
-                                        } else if (dpto.estado === 'No Atendió' || dpto.estado === 'No en casa' || dpto.estado === 'Ocupado') {
-                                            btnClass = "btn-secondary text-white shadow-sm";
-                                            icon = "bi-house-x";
-                                        }
+                    // Contadores para la barra fija
+                    const cantAtendio = todosDptos.filter(d => d.tocar && d.estado === 'Atendió').length;
+                    const cantNoAtendio = todosDptos.filter(d => d.tocar && (d.estado === 'No Atendió' || d.estado === 'No en casa' || d.estado === 'Ocupado')).length;
+                    const cantRevisita = todosDptos.filter(d => d.tocar && d.estado === 'Revisita').length;
+                    const cantPendientes = todosDptos.filter(d => d.tocar && (!d.estado || d.estado === 'No visitado')).length;
 
-                                        return <DptoButton key={dpto.id} dpto={dpto} btnClass={btnClass} icon={icon} abrirMenuDpto={abrirMenuDpto} />;
-                                    })}
+                    const dptosAMostrar = soloPendientes
+                        ? todosDptos.filter(d => d.tocar && (!d.estado || d.estado === 'No visitado'))
+                        : todosDptos;
+
+                    return (
+                        <div className="card border-0 shadow-sm bg-body-tertiary">
+                            <div className="card-body">
+                                {/* Aviso bien visible si el edificio entero es NO TOCAR */}
+                                {esEdificioNoTocar && (
+                                    <div className="alert alert-danger fw-bold text-center shadow-sm mb-3">
+                                        <i className="bi bi-exclamation-triangle-fill me-2"></i>
+                                        ATENCIÓN: Este edificio está marcado como NO TOCAR
+                                    </div>
+                                )}
+
+                                <div className="alert alert-info text-center fw-bold shadow-sm mb-3">
+                                    <i className="bi bi-door-open me-2"></i> Portero Eléctrico de {eActual.direccion}
+                                </div>
+
+                                {/* BARRA FIJA: Resumen + Filtro Ver solo pendientes */}
+                                <div className="sticky-top py-2 mb-3 rounded-3 bg-body border shadow-sm px-3" style={{ zIndex: 100 }}>
+                                    <div className="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                        <div className="d-flex flex-wrap gap-2 small fw-semibold">
+                                            <span className="badge bg-success">Atendió: {cantAtendio}</span>
+                                            <span className="badge bg-secondary">No atendió: {cantNoAtendio}</span>
+                                            <span className="badge bg-warning text-dark">Revisitas: {cantRevisita}</span>
+                                            <span className="badge bg-light text-dark border">Pendientes: {cantPendientes}</span>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className={`btn btn-sm rounded-pill fw-semibold ${soloPendientes ? 'btn-primary' : 'btn-outline-secondary'}`}
+                                            onClick={() => setSoloPendientes(prev => !prev)}
+                                        >
+                                            <i className={`bi ${soloPendientes ? 'bi-funnel-fill' : 'bi-funnel'} me-1`}></i>
+                                            {soloPendientes ? 'Mostrando pendientes' : 'Ver solo pendientes'}
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {dptosAMostrar.length === 0 ? (
+                                    <div className="text-center text-muted py-4">
+                                        <i className="bi bi-check-circle fs-1 text-success d-block mb-2"></i>
+                                        ¡No quedan timbres pendientes en este edificio!
+                                    </div>
+                                ) : (
+                                    <div className="row g-2 justify-content-center mt-1">
+                                        {dptosAMostrar.map(dpto => {
+                                            let btnClass = "btn-light border shadow-sm";
+                                            let icon = "bi-bell";
+                                            if (!dpto.tocar) {
+                                                btnClass = "btn-danger text-white shadow";
+                                                icon = "bi-slash-circle";
+                                            } else if (dpto.estado === 'Atendió') {
+                                                btnClass = "btn-success text-white shadow-sm";
+                                                icon = "bi-check-circle";
+                                            } else if (dpto.estado === 'Revisita') {
+                                                btnClass = "btn-warning text-dark shadow-sm";
+                                                icon = "bi-arrow-repeat";
+                                            } else if (dpto.estado === 'No Atendió' || dpto.estado === 'No en casa' || dpto.estado === 'Ocupado') {
+                                                btnClass = "btn-secondary text-white shadow-sm";
+                                                icon = "bi-house-x";
+                                            }
+
+                                            return (
+                                                <DptoButton
+                                                    key={dpto.id}
+                                                    dpto={dpto}
+                                                    btnClass={btnClass}
+                                                    icon={icon}
+                                                    abrirMenuDpto={abrirMenuDpto}
+                                                    guardando={guardandoDptoId === dpto.id}
+                                                />
+                                            );
+                                        })}
+                                    </div>
+                                )}
                             </div>
                         </div>
-                    </div>
-                )
+                    );
+                })()
             }
 
             {/* VISTA 5: ESTADISTICAS */}
@@ -755,7 +933,6 @@ const PredicacionEdificios = () => {
                                             const completadas = t.manzanas?.filter(m => m.completada).length || 0;
                                             const progreso = totalManzanas === 0 ? 0 : Math.round((completadas / totalManzanas) * 100);
 
-                                            // Últimas 3 fechas
                                             const historial = t.fechasTrabajado ? [...t.fechasTrabajado].sort((a, b) => new Date(b) - new Date(a)).slice(0, 3) : [];
 
                                             return (
@@ -811,7 +988,7 @@ const PredicacionEdificios = () => {
                     </div>
                 )
             }
-        </div >
+        </div>
     );
 };
 
